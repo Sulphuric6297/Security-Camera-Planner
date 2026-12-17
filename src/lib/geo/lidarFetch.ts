@@ -21,6 +21,10 @@ export type LidarSite = {
   trees: LidarTree[];
   /** Whether a survey covered a spot (plan feet): elsewhere the photo's trees still count. */
   covers: (x: number, y: number) => boolean;
+  /** The bare earth it measured (feet, a cell `cell` ft across, north-west first), and whether the
+   * survey covers the whole site (then it's the terrain: about a yard apart, not 30 ft). */
+  ground?: { nx: number; ny: number; cell: number; values: Float32Array };
+  coversAll?: boolean;
 };
 
 export type LidarOptions = {
@@ -112,16 +116,17 @@ const workers = () => {
       return readTile(await lazReader(), new Uint8Array(await get()), ref, box);
     },
     /** The trees from the gathered points. */
-    trees: async (g: Gathered, dem: Dem | null, outlines: P[][], leafOn: boolean | null): Promise<LidarTree[]> => {
+    trees: async (g: Gathered, dem: Dem | null, outlines: P[][], leafOn: boolean | null): Promise<{ trees: LidarTree[]; ground?: LidarSite["ground"] }> => {
       if (!broken) {
         // (copied over, not handed over: should the worker stop, it's all still here to do)
         try {
-          return (await run<{ trees: LidarTree[] }>({ kind: "trees", g, dem, outlines, leafOn }, [])).trees;
+          return await run<{ trees: LidarTree[]; ground?: LidarSite["ground"] }>({ kind: "trees", g, dem, outlines, leafOn }, []);
         } catch (err) {
           if (!broken) throw err;
         }
       }
-      return findTrees(measureSite(g, { dem, outlines, leafOn }));
+      const m = measureSite(g, { dem, outlines, leafOn });
+      return { trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground } };
     },
     close: () => pool.forEach(s => s.w.terminate())
   };
@@ -200,14 +205,19 @@ export const fetchLidar = async (ref: LidarRef, onProgress: (fraction: number) =
       Promise.resolve(opts.dem ?? null).catch(() => null),
       Promise.resolve(opts.outlines ?? []).catch(() => [] as P[][])
     ]);
-    const trees = await pool.trees(g, dem, outlines, used[0].leafOn);
+    const { trees, ground } = await pool.trees(g, dem, outlines, used[0].leafOn);
     onProgress(1);
+    // (covered all over: every 25 ft across the site, the survey's)
+    let coversAll = true;
+    for (let x = 0; x <= ref.width && coversAll; x += 25) for (let y = 0; y <= ref.height && coversAll; y += 25) if (!coveredAt(g, Math.min(x, ref.width - 1), Math.min(y, ref.height - 1))) coversAll = false;
     const years = [...new Set(used.map(s => s.year).filter(Boolean))];
     return {
       source: `USGS LiDAR${years.length ? ` ${years.join(" and ")}` : ""}`,
       surveys: used,
       trees,
-      covers: (x, y) => coveredAt(g, x, y)
+      covers: (x, y) => coveredAt(g, x, y),
+      ground,
+      coversAll
     };
   } finally {
     pool.close();

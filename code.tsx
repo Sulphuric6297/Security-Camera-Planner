@@ -75,6 +75,7 @@ import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
+import { groundOnGrid } from "./src/lib/lidar";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchOsmFeatures, type OsmFeature } from "./src/lib/geo/osm";
 import { frontDoorAt, notATree, osmItems } from "./src/lib/osmItems";
@@ -1422,6 +1423,26 @@ export default function SecurityPlanner() {
       const lidar = await lidarJob;
       lidarShown = false;
       const measuredTrees = lidar ? lidarTreeItems(lidar.trees, area, unitsPerFoot) : [];
+      // Where the survey covers the whole site, its own bare earth is the terrain (GlideLine's):
+      // about a yard apart, so berms, retaining walls and grade changes that hide what's past them
+      // are there, not smoothed over by 30 ft elevation tiles
+      let lidarGround = false;
+      if (lidar?.ground && lidar.coversAll && imagery !== "keep") {
+        const g = groundOnGrid({ ...lidar.ground, ground: lidar.ground.values }, realWidthFt, realHeightFt, gridSizeRef.current / unitsPerFoot);
+        if (g.points > 4) {
+          const heights: Record<string, number> = {};
+          for (const [k, v] of Object.entries(g.heights)) {
+            const [x, y] = k.split(",").map(Number);
+            heights[getVertexKey(area.x + x * unitsPerFoot, area.y + y * unitsPerFoot)] = v * unitsPerFoot * exaggeration;
+          }
+          suppressDemAutoApply();
+          setDemAutoApply(false);
+          setTerrainHeights(heights);
+          terrainHeightsRef.current = heights;
+          lidarGround = true;
+          row("ground", { source: `${lidar.source}, about a yard apart`, value: g.max - g.min < 1 ? "Nearly flat" : `${Math.round(g.max - g.min)} ft rise` });
+        }
+      }
       let found: { trees: TreeItem[]; vehicles: ParkingItem[] } | null = null;
       if ((importTreesCars || importCars) && imagery === "satellite" && importedImage) {
         if (importCars) row("cars", { state: "coming" });
@@ -1513,7 +1534,7 @@ export default function SecurityPlanner() {
       const reliefText = reliefFt < 1
         ? "Nearly flat (under 1 ft of change)."
         : `${Math.round(reliefFt)} ft of elevation change${exaggeration !== 1 ? ` (shown ${exaggeration}× taller)` : ""}.`;
-      const details = `${reliefText}${imagerySource ? ` Imagery: ${imagerySource}.` : ""} Elevation: ${result.source}.${lidar ? ` Trees: measured from the air (${lidar.source}).` : ""}${partialImagery ? " Some map tiles were unavailable." : ""}`;
+      const details = `${reliefText}${imagerySource ? ` Imagery: ${imagerySource}.` : ""} Elevation: ${lidarGround ? `${lidar!.source} bare earth (about a yard apart)` : result.source}.${lidar ? ` Trees: measured from the air (${lidar.source}).` : ""}${partialImagery ? " Some map tiles were unavailable." : ""}`;
       const summary = `Site imported.${buildingText}${objectsText}`;
       setElevationStatus({ state: "done", message: `${summary} ${details}` });
       setSiteDetails(details);

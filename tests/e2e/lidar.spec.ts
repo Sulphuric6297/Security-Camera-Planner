@@ -1,7 +1,7 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { readFileSync } from "fs";
 import { createLazPerf } from "laz-perf";
-import { test, expect, importSite, itemsOfType, project, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
+import { test, expect, importSite, itemsOfType, project, terrainRelief, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
 import { getGeoBounds } from "../../src/lib/geo/core";
 import { lidarTreeItems } from "../../src/lib/geo/detectSite";
 import { claim, coveredAt, depthFor, findTrees, gather, gatherer, measureSite, readTile, siteBox, surveyYear, tilesFor, tilesOver, withoutWires, type LazReader, type LidarTree } from "../../src/lib/lidar";
@@ -106,6 +106,12 @@ test("import brings in the trees measured from the air at their real height, in 
   await withLidar(page);
   const summary = await importSite(page);
   expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
+  // The survey covers the whole site: its own bare earth is the terrain (the made-up survey rises
+  // 0.02 m a meter eastward: about 8 ft across the 400 ft site)
+  await expect(page.getByTestId("step-panel")).toContainText("bare earth (about a yard apart)");
+  const relief = await terrainRelief(page);
+  expect(relief).toBeGreaterThan(7);
+  expect(relief).toBeLessThan(9);
   expect(summary).not.toContain("found on the photo");
   const trees = await itemsOfType(page, "tree");
   // The survey's 7 trees inside the 400 x 280 ft site, each where it stands, as tall and as wide as

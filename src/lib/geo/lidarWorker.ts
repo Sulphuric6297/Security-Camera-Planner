@@ -22,8 +22,9 @@ self.onmessage = async (e: MessageEvent<LidarJob>) => {
       const p = readTile(lp, new Uint8Array(job.buf), job.ref, job.box);
       post({ id: job.id, points: p }, [p.x.buffer, p.y.buffer, p.z.buffer, p.cls.buffer, p.returns.buffer]);
     } else {
-      const trees = findTrees(measureSite(job.g, { dem: job.dem, outlines: job.outlines, leafOn: job.leafOn }));
-      post({ id: job.id, trees }, []);
+      const m = measureSite(job.g, { dem: job.dem, outlines: job.outlines, leafOn: job.leafOn });
+      // (the trees, and the bare earth it measured: the terrain where the survey covers the site)
+      post({ id: job.id, trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground } }, []);
     }
   } catch (err) {
     post({ id: job.id, error: String(err) }, []);

@@ -780,3 +780,34 @@ const blur = (v: Float32Array, nx: number, ny: number, r: number) => {
 /** A survey's year from its name: "…_2019", or USGS's newer work codes ("KY_Western_1_A22": 2022). */
 export const surveyYear = (name: string) =>
   Math.max(0, ...(name.match(/(19|20)\d\d/g) ?? []).map(Number), ...[...name.matchAll(/(?:^|_)[A-Z](\d\d)(?=_|$)/g)].map(m => 2000 + Number(m[1])));
+
+/** The survey's own bare earth (about a yard apart) as the terrain grid's heights (GlideLine's):
+ * each grid point the mean of the cells within about 3 ft, as feet above the site's lowest point,
+ * keyed "x,y" (feet from the site's north-west corner, every `grid` ft). */
+export const groundOnGrid = (m: { nx: number; ny: number; cell: number; ground: Float32Array }, width: number, height: number, grid: number) => {
+  const reach = Math.max(1, Math.round(3 / m.cell));
+  const at = (x: number, y: number) => {
+    const i = Math.floor(x / m.cell), j = Math.floor(y / m.cell);
+    let s = 0, k = 0;
+    for (let b = j - reach; b <= j + reach; b++) for (let a = i - reach; a <= i + reach; a++) {
+      if (a < 0 || b < 0 || a >= m.nx || b >= m.ny) continue;
+      const v = m.ground[b * m.nx + a];
+      if (!Number.isFinite(v)) continue;
+      s += v;
+      k++;
+    }
+    return k ? s / k : NaN;
+  };
+  const raw: [string, number][] = [];
+  let lo = Infinity, hi = -Infinity;
+  for (let x = 0; x <= width + 1e-6; x += grid) for (let y = 0; y <= height + 1e-6; y += grid) {
+    const v = at(x, y);
+    if (!Number.isFinite(v)) continue;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    raw.push([`${Math.round(x)},${Math.round(y)}`, v]);
+  }
+  const heights: Record<string, number> = {};
+  for (const [k, v] of raw) if (Math.abs(v - lo) > 0.001) heights[k] = Math.round((v - lo) * 100) / 100;
+  return { heights, min: lo, max: hi, points: raw.length };
+};
