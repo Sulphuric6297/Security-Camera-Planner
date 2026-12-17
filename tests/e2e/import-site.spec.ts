@@ -1,6 +1,6 @@
 import { test as pure } from "@playwright/test";
 import { fetchOsmBuildings } from "../../src/lib/geo/buildings";
-import { test, expect, importSite, itemsOfType, placeWithKey, project, terrainRelief, SITE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
+import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, SITE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
   test("search, select area, review buildings, import imagery + elevation + buildings", async ({ page }) => {
@@ -23,17 +23,23 @@ test.describe("Import Site", () => {
     // Parked cars from the photo are experimental: off unless turned on (turned on here)
     const cars = page.getByLabel("Place parked cars from the photo (experimental)");
     await expect(cars).not.toBeChecked();
-    await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("bring-cars")).toContainText("experimental");
     await expect(page.getByLabel("Place trees (measured from the air, or from the photo)")).toBeChecked();
     await cars.check();
-    await page.locator("div.fixed button", { hasText: "Import Site" }).last().click();
-    const done = page.getByText(/^Site imported\./);
-    await expect(done).toBeVisible({ timeout: 60_000 });
-    // The summary fades after a while: read it now.
-    const summary = (await done.textContent()) ?? "";
+    await page.getByTestId("import-site").click();
+    // While it comes in: a checklist, a row for each part, ticked as each lands
+    await expect(page.getByTestId("import-status")).toBeVisible();
+    await expect(page.getByTestId("import-row-photo")).toHaveAttribute("data-state", "done");
+    // Then the card of what came in (its label says it in a sentence)
+    const summary = await siteReady(page);
     expect(summary).toContain("Added 2 buildings");
-    // Its "View in 3D" button (used now: the toast closes by itself after a while)
-    await page.getByRole("status").getByRole("button", { name: "View in 3D" }).click();
+    await expect(page.getByTestId("ready-buildings")).toContainText("2");
+    await expect(page.getByTestId("ready-trees")).toContainText("1");
+    await expect(page.getByTestId("ready-cars")).toContainText("1");
+    await expect(page.getByTestId("ready-ground")).toContainText("ft rise");
+    // Its way into 3D
+    await page.getByTestId("site-ready-look").click();
+    await expect(page.getByTestId("site-ready")).toBeHidden();
     await expect(page.getByRole("tab", { name: "3D" })).toHaveAttribute("aria-selected", "true");
     // Where the imagery and elevation came from is on the Site step
     await expect(page.getByTestId("step-panel")).toContainText("global terrain tiles"); // USGS stubbed as unavailable
@@ -132,8 +138,8 @@ test.describe("Import Site", () => {
     const align = page.getByTestId("building-align");
     await expect(align).toContainText(/Lined up with the photo/, { timeout: 20_000 });
 
-    await page.locator("div.fixed button", { hasText: "Import Site" }).last().click();
-    await expect(page.getByText(/^Site imported\./)).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId("import-site").click();
+    await siteReady(page);
 
     const geo = await page.evaluate(() => (window as any).__scpProject().planGeoRef);
     const toPlan = (p: { lat: number; lon: number }) => ({
@@ -148,6 +154,40 @@ test.describe("Import Site", () => {
     const offAfter = Math.hypot(detected.x - roof.x, detected.y - roof.y) * ftPerUnit;
     expect(offBefore).toBeGreaterThan(14); // the data was ~5 m (16 ft) off
     expect(offAfter).toBeLessThan(3.5); // now within about a meter of the real roof
+  });
+
+  test("the frame says what comes in and where from; Search again goes back to the search", async ({ page }) => {
+    await page.locator('nav[aria-label="Steps"] button').first().click();
+    // One full-screen map: the search first, with the place named once it's found
+    await expect(page.getByRole("dialog", { name: "Find your home" })).toBeVisible();
+    await page.getByLabel("Search address").fill("123 Main St Fra");
+    await page.getByRole("button", { name: /123 Main St/ }).click();
+    await expect(page.getByTestId("place-chip")).toContainText("123 Main St");
+    await expect(page.getByTestId("site-size")).toContainText("2.6 acres");
+    // No survey over this made-up place: the photo's trees
+    await expect(page.getByTestId("import-what")).toHaveAttribute("data-here", "ready");
+    await expect(page.getByTestId("bring-trees")).toContainText("from the photo");
+    await expect(page.getByTestId("bring-buildings")).toContainText("2 of 2");
+    // The photo can be a street map instead
+    await page.getByTestId("bring-photo").click();
+    await expect(page.getByTestId("bring-photo")).toContainText("Street map");
+    await page.getByTestId("bring-photo").click();
+    await expect(page.getByTestId("bring-photo")).toContainText("Photo");
+    // Back to the search, then closed with Esc
+    await page.getByRole("button", { name: "Search again" }).click();
+    await expect(page.getByLabel("Search address")).toBeVisible();
+    await expect(page.getByTestId("import-site")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Find your home" })).toHaveCount(0);
+  });
+
+  test("once a site is in, the import opens on its frame; the card of what came in goes with Start planning", async ({ page }) => {
+    await importSite(page);
+    await page.getByRole("button", { name: "Change or re-import the site" }).click();
+    await expect(page.getByRole("dialog", { name: "Change or re-import your site" })).toBeVisible();
+    await expect(page.getByTestId("place-chip")).toContainText("123 Main St");
+    await expect(page.getByTestId("import-again")).toBeVisible();
+    await expect(page.getByTestId("import-site")).toHaveText("Import site again");
   });
 
   test("outlines can be nudged by hand and put back", async ({ page }) => {

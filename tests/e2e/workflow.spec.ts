@@ -1,4 +1,4 @@
-import { test, expect, importSite, itemBox, itemsOfType, measuredPxPerFt, placeWithKey, stubNetwork } from "./fixtures";
+import { test, expect, importSite, itemBox, itemsOfType, measuredPxPerFt, placeWithKey, siteReady, stubNetwork } from "./fixtures";
 
 const step = (page: any, i: number) => page.locator('nav[aria-label="Steps"] button').nth(i);
 
@@ -53,14 +53,13 @@ test.describe("guided workflow and plan tools", () => {
     // Finding the address is not importing the site
     await expect(step(page, 0)).toHaveAttribute("data-done", "false");
     await expect(page.getByTestId("step-panel")).toContainText("Your site");
-    await page.locator("div.fixed button", { hasText: "Import Site" }).last().click();
-    // The dialog closes by itself: the plan, the next step and a summary with a way into 3D
-    const summary = page.getByRole("status").filter({ hasText: /^Site imported\./ });
-    await expect(summary).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId("import-site").click();
+    // The dialog closes by itself: the plan, the next step and a card of what came in, with a way into 3D
+    await siteReady(page);
     await expect(page.getByLabel("Search address")).toBeHidden();
     await expect(step(page, 0)).toHaveAttribute("data-done", "true");
     await expect(page.getByTestId("step-panel")).toContainText("Buildings");
-    await summary.getByRole("button", { name: "View in 3D" }).click();
+    await page.getByTestId("site-ready-look").click();
     // (the first 3D pictures of an imported site are built and drawn in software here: slow)
     await expect.poll(() => page.evaluate(() => (window as any).__scpView.viewInfo().tiltDeg), { timeout: 30_000 }).toBeGreaterThan(20);
   });

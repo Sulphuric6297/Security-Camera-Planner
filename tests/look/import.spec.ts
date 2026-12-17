@@ -1,0 +1,38 @@
+// The import, stage by stage: `npx playwright test -c look.config.ts tests/look/import.spec.ts`.
+import type { Page } from "@playwright/test";
+import { test } from "../e2e/fixtures";
+
+const shot = async (page: Page, name: string) => {
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `look/${name}.png` });
+};
+
+const run = async (page: Page, pre: string) => {
+  const steps = page.locator('nav[aria-label="Steps"] button').first();
+  if (await steps.isVisible()) await steps.click();
+  else await page.getByRole("button", { name: "Find my property" }).click();
+  await shot(page, `${pre}1-open`);
+  await page.getByLabel("Search address").fill("123 Main St Fra");
+  await page.waitForTimeout(800);
+  await shot(page, `${pre}2-suggestions`);
+  await page.getByRole("button", { name: /123 Main St/ }).click();
+  await page.getByText(/of \d+ buildings will be added/).waitFor();
+  await page.waitForTimeout(1500);
+  await shot(page, `${pre}3-picked`);
+  await page.getByTestId("import-site").click();
+  await page.waitForTimeout(400);
+  await shot(page, `${pre}4-loading`);
+  await page.getByTestId("site-ready").waitFor({ timeout: 60_000 });
+  await shot(page, `${pre}5-done`);
+};
+
+test("import", async ({ page }) => {
+  await run(page, "import-");
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("import on a phone", async ({ page }) => {
+    await run(page, "import-phone-");
+  });
+});

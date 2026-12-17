@@ -47,6 +47,13 @@ const getJson = async (url: string, signal?: AbortSignal) => {
 
 const yearOf = (row: IndexRow) => row[5] ?? surveyYear(row[0]);
 
+/** The newest survey over an area, from the local list (quick: nothing is downloaded), or null. */
+export const lidarSurveyOver = async (b: { north: number; south: number; east: number; west: number }): Promise<{ name: string; year: number } | null> => {
+  const index = await lidarIndex();
+  const rows = index.surveys.filter(([, w, s, e, n]) => w < b.east && e > b.west && s < b.north && n > b.south).sort((x, y) => yearOf(y) - yearOf(x));
+  return rows.length ? { name: rows[0][0], year: yearOf(rows[0]) } : null;
+};
+
 // ---------------------------------------------------------------- the tiles, decoded
 
 let reader: Promise<LazReader> | null = null;

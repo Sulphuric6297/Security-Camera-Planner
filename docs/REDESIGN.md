@@ -334,6 +334,46 @@ it would need its own gesture (a Select tool) without costing the rotate gesture
 7. **Picking several things and finding things.** Shift+drag picks everything in a box; Ctrl+K
    finds a camera, a spot or a building by name.
 
+## Round 3: finding your home (the import, as GlideLine's)
+
+The import was a modal box: a small map on the left, a long settings column on the right, a
+numbered 1-2-3 list, and a one-line toast at the end that faded by itself. GlideLine's import
+(the same engine, redone for disc golf parks) is one full-screen map from start to finish, and
+people get through it without reading anything. What it does that ours didn't:
+
+| GlideLine's import | Why it matters here |
+| --- | --- |
+| The map is the whole screen; the search sits over it, centered, with the place's kind beside each suggestion | The map is the subject; a box around it makes the property small |
+| Once found, the place's name is a chip at the top with an X back to the search | Always clear what's picked, and one way back |
+| The frame panel says the size in acres and feet, then "What comes in": a switch each, with where it comes from (photo, ground, measured trees and the survey's year) | People know before they press what they will get, and that it's real data |
+| While it comes in, a ring and a checklist: each part ticks as it lands, with a count, the source and the time taken; the map fills in under it | A 20-second wait with no news reads as broken |
+| A card at the end: "X is in", a row for each part with its number, and two ways on | The summary stays until read, and invites the next step |
+
+What we kept of ours: the building review on the map before the import (click one to leave it
+out, the lining-up with the photo, nudges), because a house's outline is what cameras mount on.
+What we left out: GlideLine's look-over of every source after fetching (parks have dozens of
+messy sources; a home has a photo, the ground, a few buildings and trees, all reviewed or fixed
+after in the plan), its music, and its live build in 3D.
+
+The design (built):
+
+1. **Find your home.** Full-screen map, the title and search centered at the top, "Draw the area"
+   and "Use this view" under it; the locate button with the zoom buttons. The found address frames a
+   typical lot (400 × 280 ft), flown to and clear of the panel.
+2. **The frame's panel.** Size (acres, feet, meters), the buildings found (keep or leave out, lined
+   up with the photo), then **What comes in**: Photo (or Street map), Ground, Buildings (kept of
+   found), Trees (measured from the air with the survey's year where USGS has flown it, else from
+   the photo), Parked cars (experimental). **Import site** right under them; the ground height and
+   your own map or elevation file under **More options**.
+3. **While it comes in.** A ring with the percentage, "Bringing in 123 Main St", what it's doing
+   and the time; a row each for photo, ground, buildings, trees and cars, ticked with a count and
+   where from. The photo appears in the frame as soon as it lands, then the trees on it.
+4. **The card.** "123 Main St is in": the photo's detail, the ground's rise, the buildings (yours
+   marked), the trees (measured or from the photo), the site's size; **Look around in 3D** and
+   **Start planning**. Escape puts it away.
+5. **Phones.** The same map full screen; the panel a sheet along the bottom with Import site at its
+   top; pinch to zoom; the card a bottom sheet.
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.
