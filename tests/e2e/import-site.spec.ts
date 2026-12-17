@@ -4,7 +4,7 @@ import { osmFeaturesFrom } from "../../src/lib/geo/osm";
 import { decodeMvt, tileFeatures } from "../../src/lib/geo/vectorTiles";
 import { clipLine, notATree, osmItems } from "../../src/lib/osmItems";
 import { ROOF_COLORS, snapRoof } from "../../src/lib/roofColors";
-import { featuresFromFound, pixelToLatLon } from "../../src/lib/geo/photoNature";
+import { darkWoods, featuresFromFound, pixelToLatLon } from "../../src/lib/geo/photoNature";
 import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withNaip, withOsm, withTilesOnly, mvtTile, mvtGeom, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
@@ -465,6 +465,8 @@ test.describe("Which photo (the federal aerial photo, a state's own, Esri's)", (
     // The pond on the photo, told from the lawn by the infrared, comes in as water
     expect(said).toMatch(/Saw 1 pond on the photo \(by its infrared\)/);
     expect(said).not.toMatch(/water from OpenStreetMap/);
+    // (the plain lawn around it isn't taken for woods)
+    expect(said).not.toMatch(/stand of trees/);
     const water = (await itemsOfType(page, "paving")).filter((p: any) => p.kind === "water");
     expect(water).toHaveLength(1);
     const ft = 3.28084, w = water[0], [W, H] = [400, 280];
@@ -508,4 +510,19 @@ pure("what the photo shows, placed on the earth: outlines simplified, pixels to 
   pureExpect((features[0] as any).points.length).toBeLessThanOrEqual(5);
   pureExpect(trees[0].heightFt).toBe(42);
   pureExpect(trees[0].crownM).toBeCloseTo(1.2, 5);
+});
+
+pure("a stand of trees on the photo must be clearly darker than the lawn: a rough but bright lawn isn't woods (pure logic)", () => {
+  // A 60 x 40 photo: lawn (luma ~110) with a dark patch (~55) on its left and a rough bright patch on its right
+  const w = 60, h = 40, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = (y * w + x) * 4, dark = x >= 5 && x < 20 && y >= 5 && y < 20, rough = x >= 35 && x < 50 && y >= 5 && y < 20;
+    const v = dark ? 50 : rough ? ((x + y) % 2 ? 90 : 130) : 110;
+    data[k] = v * 0.8; data[k + 1] = v * 1.15; data[k + 2] = v * 0.6; data[k + 3] = 255;
+  }
+  const box = (x0: number, y0: number) => [{ x: x0, y: y0 }, { x: x0 + 15, y: y0 }, { x: x0 + 15, y: y0 + 15 }, { x: x0, y: y0 + 15 }];
+  const found = { w, h, mask: null, woods: [{ outline: box(5, 5), areaPx: 225 }, { outline: box(35, 5), areaPx: 225 }], water: [], trees: [], shadow: null };
+  const kept = darkWoods(found, { data, width: w, height: h }).woods;
+  pureExpect(kept).toHaveLength(1);
+  pureExpect(kept[0].outline[0].x).toBe(5);
 });

@@ -112,6 +112,44 @@ export const featuresFromFound = (found: PhotoFound, b: GeoBounds, mpp: number) 
   return { features, trees };
 };
 
+/** How bright the photo is inside an outline (its pixels' mean luma), sampled every `step` pixels. */
+const meanInside = (outline: { x: number; y: number }[], px: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }, step = 2) => {
+  const xs = outline.map(p => p.x), ys = outline.map(p => p.y);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs))), x1 = Math.min(px.width - 1, Math.ceil(Math.max(...xs)));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(px.height - 1, Math.ceil(Math.max(...ys)));
+  let sum = 0, n = 0;
+  for (let y = y0; y <= y1; y += step)
+    for (let x = x0; x <= x1; x += step) {
+      let inside = false;
+      for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+        const a = outline[i], b = outline[j];
+        if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+      }
+      if (!inside) continue;
+      const k = (y * px.width + x) * 4;
+      sum += 0.299 * px.data[k] + 0.587 * px.data[k + 1] + 0.114 * px.data[k + 2];
+      n++;
+    }
+  return n ? sum / n : null;
+};
+
+/** The middling brightness of the whole photo (its median luma, every few pixels): on a yard,
+ * the lawn's. */
+const medianLuma = (px: { data: Uint8ClampedArray | Uint8Array }) => {
+  const v: number[] = [];
+  for (let k = 0; k < px.data.length; k += 4 * 7) v.push(0.299 * px.data[k] + 0.587 * px.data[k + 1] + 0.114 * px.data[k + 2]);
+  v.sort((a, b) => a - b);
+  return v[Math.floor(v.length / 2)] ?? 0;
+};
+
+/** Only stands of trees clearly darker than the lawn (shaded leaves are; a mown lawn's texture can
+ * look rough but isn't darker): a yard's lawn never comes in as woods. */
+export const DARKER_THAN_LAWN = 0.85;
+export const darkWoods = (found: PhotoFound, px: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }) => {
+  const lawn = medianLuma(px);
+  return { ...found, woods: found.woods.filter(r => { const m = meanInside(r.outline, px); return m != null && m < lawn * DARKER_THAN_LAWN; }) };
+};
+
 /** What the satellite photo shows: woods and water (as mapped features) and its lone trees with
  * their heights. `nir`: the photo's near-infrared band (an image of the same ground), which tells
  * leaves, shadows and water apart; `date`, `season` and `lat`: when and where it was taken (a
@@ -119,6 +157,6 @@ export const featuresFromFound = (found: PhotoFound, b: GeoBounds, mpp: number) 
 export const natureFromPhoto = async (url: string, widthFt: number, bounds: GeoBounds, opts: { nir?: string | null; date?: string; season?: string } = {}) => {
   const photo = await photoPixels(url, widthFt, opts.nir);
   if (!photo) return { features: [] as OsmFeature[], trees: [] as ReturnType<typeof featuresFromFound>["trees"], nir: false };
-  const found = await findInWorker(photo, { date: opts.date, lat: (bounds.north + bounds.south) / 2, season: opts.season });
+  const found = darkWoods(await findInWorker(photo, { date: opts.date, lat: (bounds.north + bounds.south) / 2, season: opts.season }), photo.pixels);
   return { ...featuresFromFound(found, bounds, photo.mpp), nir: !!photo.nir };
 };
