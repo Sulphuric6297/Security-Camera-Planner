@@ -3,7 +3,7 @@
 // share a site's tiles.
 import { createLazPerf } from "laz-perf/lib/worker/index.js";
 import wasm from "laz-perf/lib/worker/laz-perf.wasm?url";
-import { findTrees, measureSite, readTile, type Box, type Dem, type Gathered, type LazReader, type LidarRef } from "../lidar";
+import { findBushes, findTrees, measureSite, readTile, roofHeights, type Box, type Dem, type Gathered, type LazReader, type LidarRef } from "../lidar";
 
 type P = { x: number; y: number };
 
@@ -24,7 +24,8 @@ self.onmessage = async (e: MessageEvent<LidarJob>) => {
     } else {
       const m = measureSite(job.g, { dem: job.dem, outlines: job.outlines, leafOn: job.leafOn });
       // (the trees, and the bare earth it measured: the terrain where the survey covers the site)
-      post({ id: job.id, trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground } }, []);
+      // (and the bushes, and each building's real heights: GlideLine's)
+      post({ id: job.id, trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground }, bushes: findBushes(m), roofs: job.outlines.map(o => roofHeights(m, o)) }, []);
     }
   } catch (err) {
     post({ id: job.id, error: String(err) }, []);

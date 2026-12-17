@@ -1423,6 +1423,25 @@ export default function SecurityPlanner() {
       const lidar = await lidarJob;
       lidarShown = false;
       const measuredTrees = lidar ? lidarTreeItems(lidar.trees, area, unitsPerFoot) : [];
+      // The bushes the survey measured (GlideLine's): foundation shrubs that hide doors and windows
+      const bushCount = lidar?.bushes?.length ?? 0;
+      for (const [x, y, h, r] of lidar?.bushes ?? []) {
+        const t = createItem("tree", area.x + x * unitsPerFoot, area.y + y * unitsPerFoot, { unitsPerFoot, treeType: "bush" }) as TreeItem;
+        measuredTrees.push({ ...t, height: h * unitsPerFoot, radius: r * unitsPerFoot, importSource: "lidar" as const });
+      }
+      // Each imported building's real wall height from the survey (its eaves), and a flat roof where it is
+      let measuredWalls = 0;
+      if (lidar?.roofs?.length) {
+        const byId = new Map<string, { eaves: number; ridge: number; flat: boolean }>();
+        buildingsNow.forEach((b, i) => { const r = lidar.roofs?.[i]; if (r && (b as BuildingItem).importSource === "osm") byId.set(b.id, r); });
+        measuredWalls = byId.size;
+        if (byId.size) setItems(prev => prev.map(i => {
+          const r = byId.get(i.id);
+          if (!r || i.type !== "building") return i;
+          const b = i as BuildingItem;
+          return { ...b, wallHeight: Math.max(8, Math.round(r.eaves)) * unitsPerFoot, ...(r.flat && !b.roofType ? { roofType: "flat" as const } : {}) };
+        }));
+      }
       // Where the survey covers the whole site, its own bare earth is the terrain (GlideLine's):
       // about a yard apart, so berms, retaining walls and grade changes that hide what's past them
       // are there, not smoothed over by 30 ft elevation tiles
@@ -1480,10 +1499,11 @@ export default function SecurityPlanner() {
         const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
         const photoParts = found ? [found.trees.length ? n(found.trees.length, "tree") : "", found.vehicles.length ? n(found.vehicles.length, "parked car") : ""].filter(Boolean) : [];
         const parts = [
-          measuredTrees.length ? `${n(measuredTrees.length, "tree")} measured from the air (${lidar!.source})` : "",
+          measuredTrees.length ? `${measuredTrees.length - bushCount ? n(measuredTrees.length - bushCount, "tree") : ""}${measuredTrees.length - bushCount && bushCount ? " and " : ""}${bushCount ? `${bushCount} bush${bushCount === 1 ? "" : "es"}` : ""} measured from the air (${lidar!.source})` : "",
           photoParts.length ? `${photoParts.join(" and ")} found on the photo` : ""
         ].filter(Boolean);
         if (parts.length) objectsText = ` Placed ${parts.join(" and ")}${photoParts.length ? "; remove any that are wrong" : ""}.`;
+        if (measuredWalls) objectsText += ` Measured the walls of ${n(measuredWalls, "building")} from the air.`;
       }
 
       // Roads, driveways, sidewalks, parking, water, fences, hedges and mapped trees

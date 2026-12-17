@@ -100,8 +100,8 @@ Import and data:
 - [ ] Reliable OpenStreetMap fetch: every server at once, OpenFreeMap vector tiles when all are busy
       (`geo/osmFetch.ts`, `geo/vectorTiles.ts`), and downloads kept for the session (`geo/cache.ts`)
 - [ ] LiDAR ground as the terrain (`groundOnGrid`): berms and grade changes that block views — built, in PR #3 (where a survey covers the whole site)
-- [ ] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`)
-- [ ] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows
+- [ ] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`) — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
+- [ ] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
 - [ ] Traced buildings from Overture Maps (`geo/buildings.ts` `allBuildings`): sheds, garages, and
       sites outside the US
 - [ ] Roof colors from the photo, building type, and the front door toward the street

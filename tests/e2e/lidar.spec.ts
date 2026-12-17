@@ -1,4 +1,5 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
+import { findBushes, groundOnGrid, roofHeights } from "../../src/lib/lidar";
 import { readFileSync } from "fs";
 import { createLazPerf } from "laz-perf";
 import { test, expect, importSite, itemsOfType, project, terrainRelief, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
@@ -165,4 +166,42 @@ test("a survey that can't be read leaves the photo's trees", async ({ page }) =>
   const summary = await importSite(page);
   expect(summary).toMatch(/Placed 1 tree found on the photo/);
   expect((await itemsOfType(page, "tree")).map(t => t.importSource)).toEqual(["photo"]);
+});
+
+pure.describe("bushes, buildings' heights and the ground, measured (pure logic)", () => {
+  // A 40 x 40 ft patch at a foot a cell: flat ground, a flat-roofed shed 20 ft tall, a 4 ft bush
+  const nx = 40, ny = 40, cell = 1, n = nx * ny;
+  const grid = () => ({ nx, ny, cell, ground: new Float32Array(n), canopy: new Float32Array(n), shrub: new Uint8Array(n), nUp: new Uint8Array(n), nMulti: new Uint8Array(n), sorted: false, surface: new Float32Array(20 * 20).fill(-Infinity), snx: 20, sny: 20 });
+
+  pure("a clump of low growth the laser partly went through is a bush; a solid block isn't", () => {
+    const m = grid();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (Math.hypot(i - 10, j - 10) <= 4) { const c = j * nx + i; m.shrub[c] = 40; m.nUp[c] = 10; m.nMulti[c] = 5; }
+    const bushes = findBushes(m);
+    pureExpect(bushes).toHaveLength(1);
+    const [x, y, h, r] = bushes[0];
+    pureExpect(Math.abs(x - 10.5)).toBeLessThan(0.6);
+    pureExpect(Math.abs(y - 10.5)).toBeLessThan(0.6);
+    pureExpect(h).toBe(4);
+    pureExpect(r).toBeGreaterThan(2);
+    // (the laser didn't get through it: a car or a stack of something, not a bush)
+    for (let c = 0; c < n; c++) m.nMulti[c] = 0;
+    pureExpect(findBushes(m)).toHaveLength(0);
+  });
+
+  pure("a building's walls are as tall as its roof's returns over the ground; no building there, no height", () => {
+    const m = grid();
+    for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) if (i >= 5 && i < 15 && j >= 5 && j < 15) m.surface[j * 20 + i] = 20;
+    const shed = [{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }, { x: 10, y: 30 }];
+    pureExpect(roofHeights(m, shed)).toEqual({ eaves: 20, ridge: 20, flat: true });
+    pureExpect(roofHeights(m, [{ x: 31, y: 31 }, { x: 39, y: 31 }, { x: 39, y: 39 }, { x: 31, y: 39 }])).toBeNull();
+  });
+
+  pure("the survey's bare earth on the terrain grid, as feet over its lowest point", () => {
+    const m = grid();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) m.ground[j * nx + i] = 100 + i * 0.1;
+    const g = groundOnGrid(m, 40, 40, 10);
+    pureExpect(Math.round(g.max - g.min)).toBe(4);
+    pureExpect(g.heights["0,0"]).toBeUndefined(); // (the lowest point: zero)
+    pureExpect(g.heights["30,0"]).toBeCloseTo(3, 0);
+  });
 });
