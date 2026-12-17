@@ -62,9 +62,10 @@ in the browser (before/after screenshots), the full suite run by CI on the pull 
   boards, posts and rails, chain link (the real wire, CC0) and a stone wall, placed with E and
   bent like a driveway. Privacy fences and walls block cameras' views below their top (spots,
   Suggest and Fix all know); rails and chain link are seen through.
-- Rocks and boulders (`three/rocks.ts`).
 - Pools and ponds as water reflecting the sky (`three/water.ts`).
-- Hedges and bushes along a line (GlideLine's hedges).
+- [x] Hedges: a row of the trees' own bushes (GlideLine's hedges, drawn instanced), as solid to a
+  camera as a wall; a kind of fence in the Fence tool.
+- Left out: rocks and boulders (they rarely stand in a camera's way).
 
 ## Phase 6: many trees, fast; trees as they really stand
 

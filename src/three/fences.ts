@@ -6,6 +6,8 @@ import * as THREE from "three";
 import type { FenceStyle } from "../types";
 import { samplePath } from "../lib/fenceLine";
 import { onLookLoaded } from "./buildingLook";
+import { Forest, VARIANTS, type TreeSpot } from "./treeKit";
+import { foliageTint } from "./trees";
 
 type P = { x: number; y: number };
 type Ground = (x: number, y: number) => number;
@@ -522,4 +524,37 @@ const chainLink = () => {
     for (const f of partLoaded) f();
   }, undefined, () => { /* (the drawn one stays) */ });
   return mat;
+};
+
+/** A hedge: the trees' own bushes, packed close along its line so they grow into one, `width` ft
+ * through and `height` ft tall, in a few greens (GlideLine's). The forest group comes back (its
+ * close and far versions follow the eye, see SiteView's forests). */
+export const createHedge = (points: P[], groundAt: Ground, width = 3, height = 5, seed = 1, color = "#3f6b35") => {
+  const W = Math.max(1, width), H = Math.max(1, height);
+  // (a bush every third of its width, either side of the line by turns)
+  const samples = samplePath(points, Math.max(0.6, W * 0.3));
+  let s = seed >>> 0 || 1;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const spots: TreeSpot[] = samples.map((p, i) => {
+    const q = samples[Math.min(samples.length - 1, i + 1)], o = samples[Math.max(0, i - 1)];
+    const dx = q.x - o.x, dy = q.y - o.y, len = Math.hypot(dx, dy) || 1;
+    // (two staggered rows, so it reads as one hedge, no daylight through it)
+    const side = (i % 2 ? 1 : -1) * W * 0.2 + (rnd() - 0.5) * W * 0.08;
+    const x = p.x - (dy / len) * side, y = p.y + (dx / len) * side;
+    return {
+      x, y,
+      ground: groundAt(x, y),
+      height: H * (0.92 + rnd() * 0.14),
+      width: W * (1.05 + rnd() * 0.2),
+      shape: "bush",
+      variant: Math.floor(rnd() * VARIANTS.bush),
+      tint: foliageTint(color, rnd),
+      turn: rnd() * Math.PI * 2,
+      lean: 0
+    };
+  });
+  const forest = new Forest(spots);
+  forest.group.name = "hedge";
+  forest.group.userData.forest = forest;
+  return forest.group;
 };

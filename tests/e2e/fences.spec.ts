@@ -1,5 +1,6 @@
 // Fences and walls: solid ones block cameras' views below their top, rails and chain link don't
-// (pure logic); placing one with E, its 3D model, its kind and height in its panel.
+// (pure logic); placing one with E, its 3D model, its kind (privacy, rail, chain link, wall,
+// hedge) and height in its panel.
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { cameraSees, type CoverageCamera } from "../../src/lib/coverage";
 import { fenceBlocker, fenceLine } from "../../src/lib/fenceLine";
@@ -25,7 +26,7 @@ pure.describe("fences and walls (pure logic)", () => {
   pure("a privacy fence or a wall blocks a person behind it; rails and chain link are seen through", () => {
     const person = { x: 40, y: 0 };
     pureExpect(cameraSees(cam(), person, []).level).not.toBeNull();
-    for (const style of ["boards", "wall"]) {
+    for (const style of ["boards", "wall", "hedge"]) {
       const r = cameraSees(cam(), person, [fenceBlocker(fence(36, style))!]);
       pureExpect(r.reason).toBe("blocked");
       pureExpect(r.blockedBy).toBe("f1");
@@ -63,6 +64,10 @@ test.describe("fences and walls", () => {
     await expect.poll(async () => (await itemsOfType(page, "paving"))[0].fenceHeight).toBe(8);
     await page.getByTestId("fence-style").getByRole("button", { name: "Wall" }).click();
     await expect.poll(fenceModel).toBe("wall");
+    await expect(page.getByText("Cameras can't see through it.")).toBeVisible();
+    // A hedge: a row of the trees' own bushes, as solid to a camera as a wall
+    await page.getByTestId("fence-style").getByRole("button", { name: "Hedge" }).click();
+    await expect.poll(fenceModel).toBe("hedge");
     await expect(page.getByText("Cameras can't see through it.")).toBeVisible();
   });
 });

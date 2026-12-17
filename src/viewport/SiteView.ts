@@ -34,6 +34,7 @@ import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
 import { softenShadows } from "../three/softShadows";
+import { TREES_SEEN, TREES_SHADOW, type Forest } from "../three/treeKit";
 import { onPartLoaded } from "../three/fences";
 import { Grass, type GrassQuality } from "../three/grass";
 import { grassMaps, grassTerrain } from "./grassMaps";
@@ -299,11 +300,16 @@ export class SiteView {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.radius = SHADOW_SOFT;
+    this.sun.shadow.camera.layers.enable(TREES_SHADOW);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
 
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.5, 20000);
+    // (instanced trees and bushes draw on their own layers: seen, and casting the sun's shadows)
+    this.camera.layers.enable(TREES_SEEN);
+    this.povCam.layers.enable(TREES_SEEN);
+    this.raycaster.layers.enable(TREES_SEEN);
     this.controls = new CameraControls(this.camera, canvas);
     const c = this.controls;
     // Start looking straight down, north up.
@@ -912,6 +918,7 @@ export class SiteView {
     // A camera's picture is from near the ground: the ground texture and the grass show
     this.ground.detailActive(true);
     this.updateGrass(eye);
+    this.updateForests(eye);
     const k = lensBarrel(hFov);
     if (k > 0.005) {
       // Wide lenses bend straight lines (barrel distortion): draw the picture off screen, then bend it.
@@ -1054,6 +1061,7 @@ export class SiteView {
     // Ground texture only when close enough to see it (within about 250 ft of what you look at)
     this.ground.detailActive(dist < 250 * this.upf());
     this.updateGrass(this.camera.position);
+    this.updateForests(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     this.layout();
     const info = this.viewInfo();
@@ -1234,6 +1242,17 @@ export class SiteView {
     this.skyEnv = rt;
     this.scene.environment = rt.texture;
     this.scene.environmentIntensity = SKY_FILL;
+  }
+
+  /** Instanced trees and bushes (a hedge's): the ones near the eye in full detail, the rest lighter. */
+  private updateForests(eye: THREE.Vector3) {
+    const local = new THREE.Vector3();
+    this.itemsGroup.traverse(o => {
+      const f = o.userData.forest as Forest | undefined;
+      if (!f) return;
+      o.updateWorldMatrix(true, false);
+      f.update(o.worldToLocal(local.copy(eye)));
+    });
   }
 
   /** How much grass to draw now: as set, or automatically (none without a graphics card); none

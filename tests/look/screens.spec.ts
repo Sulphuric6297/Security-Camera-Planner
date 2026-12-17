@@ -539,7 +539,8 @@ test("fences", async ({ page }) => {
     s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, rotation: -90, pitch: -6, height: 7, mount: { type: "free", height: 7 } } : i)),
       { ...line("privacy", "boards", 6, 0, 0, 0), path: [{ x: -40, y: -30 }, { x: -8, y: -32 }], points: undefined, width: 32, height: 1 },
       { ...line("chain", "chain", 5, 0, 0, 0), path: [{ x: 6, y: -22 }, { x: 40, y: -26 }], points: undefined, width: 34, height: 1 },
-      { ...line("wall", "wall", 3, 0, 0, 0), path: [{ x: -30, y: -14 }, { x: -12, y: -12 }], points: undefined, width: 18, height: 1 }]);
+      { ...line("wall", "wall", 3, 0, 0, 0), path: [{ x: -30, y: -14 }, { x: -12, y: -12 }], points: undefined, width: 18, height: 1 },
+      { ...line("hedge", "hedge", 5, 0, 0, 0), path: [{ x: 8, y: -12 }, { x: 26, y: -10 }], points: undefined, width: 18, height: 1 }]);
   }, cam);
   await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
   await page.getByRole("button", { name: "Look through this camera" }).click();

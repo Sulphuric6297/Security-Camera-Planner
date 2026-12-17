@@ -51,7 +51,8 @@ export const FENCE_STYLES: Record<FenceStyle, { label: string; heightFt: number;
   boards: { label: "Privacy", heightFt: 6, solid: true },
   rail: { label: "Rail", heightFt: 4, solid: false },
   chain: { label: "Chain link", heightFt: 5, solid: false },
-  wall: { label: "Wall", heightFt: 4, solid: true }
+  wall: { label: "Wall", heightFt: 4, solid: true },
+  hedge: { label: "Hedge", heightFt: 5, solid: true }
 };
 export const PAVING_SURFACES: Record<PavingSurface, string> = {
   asphalt: "Asphalt",

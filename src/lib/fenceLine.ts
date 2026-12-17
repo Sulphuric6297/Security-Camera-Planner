@@ -32,11 +32,11 @@ export const fenceLine = (f: { x: number; y: number; rotation: number; path?: P[
   return (f.path ?? []).map(p => ({ x: f.x + p.x * cos - p.y * sin, y: f.y + p.x * sin + p.y * cos }));
 };
 
-/** What a fence does to cameras' views: a solid one (boards, a wall) blocks below its top, as a
+/** What a fence does to cameras' views: a solid one (boards, a wall, a hedge) blocks below its top, as a
  * building's walls do; rails and chain link are seen through (null). */
 export const fenceBlocker = (f: { id: string; x: number; y: number; rotation: number; path?: P[]; fenceStyle?: string; fenceHeight?: number }) => {
   const style = f.fenceStyle ?? "boards";
-  if (style !== "boards" && style !== "wall") return null;
+  if (style !== "boards" && style !== "wall" && style !== "hedge") return null;
   const line = fenceLine(f);
   if (line.length < 2) return null;
   const walls: [P, P][] = [];

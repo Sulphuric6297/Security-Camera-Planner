@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
 import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
-import { createBlockWall, createFence } from "./fences";
+import { createBlockWall, createFence, createHedge } from "./fences";
 
 type P = { x: number; y: number };
 
@@ -118,7 +118,8 @@ const createFenceModel = (item: PavingItem, groundAt: (x: number, y: number) => 
   const style = item.fenceStyle ?? "boards";
   const h = item.fenceHeight ?? 6;
   const feetGround = (x: number, y: number) => groundAt(x * upf, y * upf) / upf;
-  const model = style === "wall" ? createBlockWall(line, feetGround, 1.2, h) : createFence(line, feetGround, h, style);
+  const seed = item.id.split("").reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483646, 7) + 1;
+  const model = style === "wall" ? createBlockWall(line, feetGround, 1.2, h) : style === "hedge" ? createHedge(line, feetGround, 3, h, seed) : createFence(line, feetGround, h, style);
   model.scale.setScalar(upf);
   const group = new THREE.Group();
   group.add(model);
