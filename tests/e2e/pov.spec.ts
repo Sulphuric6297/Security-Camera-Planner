@@ -213,22 +213,23 @@ test.describe("looking through a camera", () => {
     await expect(page.getByTestId("camera-look-details")).toContainText(/infrared lights about 100 ft/);
     const canvasFilter = () => page.getByTestId("plan").locator("canvas").first().evaluate(c => getComputedStyle(c).filter);
     expect(await canvasFilter()).toContain("grayscale");
-    // The night picture is grey and much darker than the day picture
+    // The night picture is grey, and dark beyond the lamp's reach: the far part of the picture (its
+    // top third: the distance and the sky) is much darker than by day. (Close by, infrared lights
+    // a lawn about as brightly as daylight does a green one, as real night footage shows.)
     const stats = await page.evaluate(id => {
       const v = (window as any).__scpView;
       const measure = (night: boolean) => {
         const d = v.renderCameraView(id, 320, 180, night).getContext("2d").getImageData(0, 0, 320, 180).data;
-        let luma = 0, chroma = 0;
+        let far = 0, chroma = 0;
         for (let i = 0; i < d.length; i += 4) {
-          luma += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          if (i / 4 < 320 * 60) far += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
           chroma += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]);
         }
-        const n = d.length / 4;
-        return { luma: luma / n, chroma: chroma / n };
+        return { far: far / (320 * 60), chroma: chroma / (d.length / 4) };
       };
       return { day: measure(false), night: measure(true) };
     }, cam.id);
-    expect(stats.night.luma).toBeLessThan(stats.day.luma * 0.75);
+    expect(stats.night.far).toBeLessThan(stats.day.far * 0.4);
     expect(stats.night.chroma).toBeLessThan(3);
     // N toggles it; leaving the camera view goes back to day
     await page.keyboard.press("n");
