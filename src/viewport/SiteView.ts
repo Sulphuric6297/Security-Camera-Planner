@@ -33,6 +33,7 @@ import { create3dCar, getCarSignature, resolveVehicleType } from "../three/model
 import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
+import { setWaterSky, waterUniforms } from "../three/water";
 import { softenShadows } from "../three/softShadows";
 import { TREES_SEEN, TREES_SHADOW, type Forest } from "../three/treeKit";
 import { onPartLoaded } from "../three/fences";
@@ -1222,6 +1223,7 @@ export class SiteView {
     if (!ready) {
       this.scene.environment = this.env;
       this.scene.environmentIntensity = 1;
+      setWaterSky(this.env);
       return;
     }
     const scene = new THREE.Scene();
@@ -1242,6 +1244,9 @@ export class SiteView {
     this.skyEnv = rt;
     this.scene.environment = rt.texture;
     this.scene.environmentIntensity = SKY_FILL;
+    // (water mirrors the same sky, and glitters where the sun is)
+    setWaterSky(rt.texture);
+    waterUniforms.uSunDir.value.copy(this.skyDir);
   }
 
   /** Instanced trees and bushes (a hedge's): the ones near the eye in full detail, the rest lighter. */

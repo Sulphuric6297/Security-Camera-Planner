@@ -6,6 +6,7 @@ import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
 import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
 import { createBlockWall, createFence, createHedge } from "./fences";
+import { waterMaterial } from "./water";
 
 type P = { x: number; y: number };
 
@@ -127,8 +128,31 @@ const createFenceModel = (item: PavingItem, groundAt: (x: number, y: number) => 
   return group;
 };
 
-export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms) => {
+/** A pool: water that reflects the sky (GlideLine's), in a concrete edge 1.5 ft wide round it. */
+const createPool = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, upf: number, detail?: GroundDetailUniforms) => {
+  const pts = item.points ?? [];
+  const edge = 1.5 * upf;
+  // (each corner pushed out from the middle: an even edge round a rectangle's sides)
+  const cx = pts.reduce((a, p) => a + p.x, 0) / (pts.length || 1), cy = pts.reduce((a, p) => a + p.y, 0) / (pts.length || 1);
+  const grown = pts.map(p => { const dx = p.x - cx, dy = p.y - cy, l = Math.hypot(dx, dy) || 1; return { x: p.x + (dx / l) * edge * Math.SQRT2, y: p.y + (dy / l) * edge * Math.SQRT2 }; });
+  const group = new THREE.Group();
+  const coping = createPaving({ ...item, kind: "patio", surface: "concrete", points: grown, path: undefined }, groundAt, grid, upf, detail);
+  const water = createPaving({ ...item, kind: "patio", surface: "concrete", path: undefined }, groundAt, grid, upf);
+  water.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = waterMaterial("#3aa7c9", "#cfc9bd", 0.12);
+    m.position.y += 0.02 * upf;
+    m.name = "pool-water";
+  });
+  group.add(coping, water);
+  group.userData.flat = true;
+  return group;
+};
+
+export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms): THREE.Group => {
   if (item.kind === "fence") return createFenceModel(item, groundAt, unitsPerFoot);
+  if (item.kind === "pool") return createPool(item, groundAt, grid, unitsPerFoot, detail);
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);

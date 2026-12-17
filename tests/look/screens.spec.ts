@@ -490,7 +490,7 @@ test("ground and sky", async ({ page }) => {
     };
     const tree = (id: string, fwd: number, side: number, treeType: string, height: number) => ({ id, type: "tree", ...at(fwd, side), rotation: 0, radius: 9 * upf, height: height * upf, color: "#4a7a3a", treeType });
     // (aimed nearly level, so the sky shows over the yard)
-    s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, pitch: -8 } : i)), pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
+    s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, pitch: -8 } : i)), pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), { ...pave("pool", "concrete", 34, 22, 14, 26), kind: "pool" }, tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
   }, cam);
   // (grass blades are off without a graphics card, as here: on for the picture)
   await page.evaluate(() => (window as any).__scpView.setGrass(2));

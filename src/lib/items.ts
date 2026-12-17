@@ -43,6 +43,8 @@ export const PAVING_KINDS: Record<PavingKind, { label: string; width: number; le
   driveway: { label: "Driveway", width: 12, length: 40, surface: "asphalt" },
   walkway: { label: "Walkway", width: 4, length: 20, surface: "concrete" },
   patio: { label: "Patio", width: 14, length: 14, surface: "pavers" },
+  // (a free shape like a patio: water inside, a concrete edge round it)
+  pool: { label: "Pool", width: 16, length: 32, surface: "concrete" },
   // (a line: its width is only how thick it's drawn)
   fence: { label: "Fence", width: 0.5, length: 40, surface: "concrete" }
 };
@@ -196,7 +198,7 @@ export const createItem = (
       // Driveways and walkways bend (a path down their middle); a patio is a free shape.
       const w = k.width * u, d = k.length * u;
       if (kind === "fence") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, fenceStyle: "boards", fenceHeight: FENCE_STYLES.boards.heightFt, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
-      if (kind !== "patio") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
+      if (kind !== "patio" && kind !== "pool") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
       return { ...common, type: "paving", kind, surface: k.surface, label: k.label, width: w, height: d, points: rectanglePoints(w, d) } as CanvasItem;
     }
   }
