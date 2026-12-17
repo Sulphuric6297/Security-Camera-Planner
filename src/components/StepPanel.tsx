@@ -119,7 +119,7 @@ export function StepPanel(props: Props) {
           )}
           <div className="space-y-2">
             {props.site && (
-              <button onClick={props.onImportSite} className={action}>
+              <button onClick={props.onImportSite} className={action} data-testid="change-site">
                 <Mountain className="w-4 h-4 text-emerald-400" /> Change or re-import the site
               </button>
             )}

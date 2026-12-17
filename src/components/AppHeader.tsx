@@ -57,6 +57,7 @@ type Props = {
   onShortcuts: () => void;
   /** A walk round the screen for someone new. */
   onTour?: () => void;
+  onHelp?: () => void;
   /** Go to a camera, a spot, a building or a step by name. */
   onGoTo: () => void;
   sidebarOpen: boolean;
@@ -279,7 +280,7 @@ export function AppHeader(props: Props) {
             {props.status.text}
           </button>
         )}
-        <button onClick={props.onGoTo} className={`${iconBtn} max-md:hidden`} title="Go to a camera, a spot, a building or a step (Ctrl+K)" aria-label="Go to"><Search className="w-4 h-4" /></button>
+        <button onClick={props.onGoTo} className={`${iconBtn} max-md:hidden`} title="Go to a camera, a spot, a building, a step or a setting (Ctrl+K)" aria-label="Go to"><Search className="w-4 h-4" /></button>
 
         <div className="relative" ref={menuRef}>
           <button onClick={() => setMenuOpen(o => !o)} className={`${iconBtn} flex items-center gap-1`} title="More" aria-expanded={menuOpen}>
@@ -295,6 +296,7 @@ export function AppHeader(props: Props) {
                 { icon: ImageIcon, label: "Add image overlay…", action: props.onAddOverlay },
                 { icon: MapIcon, label: "Add this view to report", action: props.onAddViewToReport },
                 { icon: Keyboard, label: "Keyboard shortcuts (?)", action: props.onShortcuts },
+                ...(props.onHelp ? [{ icon: CircleHelp, label: "Help", action: props.onHelp }] : []),
                 ...(props.onTour ? [{ icon: CircleHelp, label: "Show me around", action: props.onTour }] : [])
               ].map(item => (
                 <button key={item.label} className={menuItem} onClick={() => { setMenuOpen(false); item.action(); }}>
@@ -305,7 +307,7 @@ export function AppHeader(props: Props) {
             </div>
           )}
         </div>
-        <button onClick={props.onShortcuts} className={`${iconBtn} max-md:hidden`} title="Keyboard shortcuts and help (?)" aria-label="Help">
+        <button onClick={props.onHelp ?? props.onShortcuts} className={`${iconBtn} max-md:hidden`} title="Help: every feature, with Show me" aria-label="Help">
           <CircleHelp className="w-4 h-4" />
         </button>
       </div>

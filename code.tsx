@@ -1,3 +1,5 @@
+import { summerFills, missedBySurvey } from "./src/lib/summerTrees";
+import { fetchPhotoDate, photoDateText, seasonText, type PhotoDate } from "./src/lib/geo/photoDate";
 import { createPortal } from "react-dom";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -57,6 +59,9 @@ import { GoTo } from "./src/components/GoTo";
 import { StepPanel } from "./src/components/StepPanel";
 import { ToolPanel, type ToolDefaults } from "./src/components/ToolPanel";
 import { ShortcutsDialog } from "./src/components/ShortcutsDialog";
+import { HelpGuide } from "./src/components/HelpGuide";
+import { showSetting } from "./src/components/showSetting";
+import { TOPICS, type Topic } from "./src/lib/guide";
 import { FloatingWindow } from "./src/components/FloatingWindow";
 import { CameraLook } from "./src/components/CameraLook";
 import { applyCameraSettings, pickCameraSettings, slideAlongWall, touchesCameraSettings, type CameraSettings } from "./src/lib/cameraProfile";
@@ -1225,6 +1230,7 @@ export default function SecurityPlanner() {
       let realHeightFt = area.height * (realWidthFt / Math.max(area.width, 1));
       let partialImagery = false;
       let imagerySource = "";
+      let photoTaken: PhotoDate | null = null;
 
       // Fine terrain grid (~160 cells across) for detailed elevation.
       const nextGrid = clamp(Math.round(selection.widthFt / 160), 2, 20);
@@ -1235,12 +1241,17 @@ export default function SecurityPlanner() {
         const heightFt = Math.max(1, Math.round(selection.heightFt / nextGrid)) * nextGrid;
         row("photo", { state: "coming", source: MAP_IMAGERY_SOURCES[imagery].label });
         say(`Downloading the ${imagery === "satellite" ? "satellite photo" : "street map"}…`);
+        // (when the photo was taken, from Esri's record of it, meanwhile: GlideLine's photo date)
+        const dateJob = imagery === "satellite" ? fetchPhotoDate(getGeoBounds(location, widthFt, heightFt), 19) : Promise.resolve(null);
         const map = await fetchMapImagery(location, widthFt, heightFt, imagery);
         {
           // ("Esri satellite (~23 cm/pixel)": the source, and its detail in inches)
           const label = map.sourceLabel || MAP_IMAGERY_SOURCES[imagery].label;
           const cm = /~?(\d+(?:\.\d+)?)\s*cm\/pixel/.exec(label);
-          row("photo", { state: "done", source: label.replace(/\s*\(.*\)\s*$/, ""), value: map.partial ? "Some tiles missing" : cm ? `${Math.max(1, Math.round(Number(cm[1]) / 2.54))} in detail` : "Done" });
+          const detail = map.partial ? "Some tiles missing" : cm ? `${Math.max(1, Math.round(Number(cm[1]) / 2.54))} in detail` : "Done";
+          row("photo", { state: "done", source: label.replace(/\s*\(.*\)\s*$/, ""), value: detail });
+          photoTaken = await dateJob;
+          if (photoTaken) row("photo", { value: [photoDateText(photoTaken), seasonText(photoTaken.season)].filter(Boolean).join(" · "), source: [label.replace(/\s*\(.*\)\s*$/, ""), detail === "Done" ? "" : detail].filter(Boolean).join(" · ") });
         }
         setImportArrived({ bounds: getGeoBounds(location, widthFt, heightFt), photo: map.url, trees: [] });
         partialImagery = map.partial;
@@ -1484,6 +1495,7 @@ export default function SecurityPlanner() {
         }
       }
       let found: { trees: TreeItem[]; vehicles: ParkingItem[] } | null = null;
+      let summerCount = 0;
       if ((importTreesCars || importCars) && imagery === "satellite" && importedImage) {
         if (importCars) row("cars", { state: "coming" });
         say(importCars ? "Finding trees and parked cars on the photo…" : "Finding trees on the photo…");
@@ -1493,14 +1505,20 @@ export default function SecurityPlanner() {
         });
         if (found) {
           // (the photo's trees only where no survey measured them)
-          found.trees = !importTreesCars ? [] : lidar ? found.trees.filter(t => !lidar.covers((t.x - area.x) / unitsPerFoot, (t.y - area.y) / unitsPerFoot)) : found.trees;
+          // (and, where the survey flew bare and the photo is in leaf, the trees it missed: GlideLine's summer trees)
+          const fill = !!lidar && summerFills(lidar.surveys[0]?.leafOn, photoTaken?.season);
+          const local = (t: TreeItem) => ({ t, x: (t.x - area.x) / unitsPerFoot, y: (t.y - area.y) / unitsPerFoot, r: t.radius / unitsPerFoot });
+          const covered = lidar ? found.trees.map(local).filter(p => lidar.covers(p.x, p.y)) : [];
+          const missed = fill ? missedBySurvey(covered, tuned, lidar!.canopy).map(p => p.t) : [];
+          summerCount = missed.length;
+          found.trees = !importTreesCars ? [] : lidar ? found.trees.filter(t => !lidar.covers((t.x - area.x) / unitsPerFoot, (t.y - area.y) / unitsPerFoot) || missed.includes(t)) : found.trees;
         }
       }
       {
         const photoTrees = found?.trees.length ?? 0;
         const n = measuredTrees.length + photoTrees;
         if (importTreesCars) row("trees", n
-          ? { state: "done", value: n.toLocaleString(), source: measuredTrees.length ? `measured from the air · ${lidar!.source}${photoTrees ? ", the rest from the photo" : ""}` : "found on the photo" }
+          ? { state: "done", value: n.toLocaleString(), source: measuredTrees.length ? `measured from the air · ${lidar!.source}${photoTrees > summerCount ? ", the rest from the photo" : ""}${summerCount ? `, ${summerCount} it missed bare from the summer photo` : ""}` : "found on the photo" }
           : { state: imagery === "satellite" || lidar ? "not-here" : "failed", source: imagery === "satellite" || lidar ? "none found" : "needs the satellite photo" });
         if (importCars && imagery === "satellite") row("cars", found ? { state: found.vehicles.length ? "done" : "not-here", value: found.vehicles.length ? found.vehicles.length.toLocaleString() : undefined } : { state: "failed" });
         // (the trees drawn on the map as they land)
@@ -1714,6 +1732,8 @@ export default function SecurityPlanner() {
   // Where the imported site's imagery and elevation came from (shown on the Site step).
   const [siteDetails, setSiteDetails] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  // The Help guide: open (true), or open on a topic
+  const [helpOpen, setHelpOpen] = useState<true | string | null>(null);
   // View preference: DORI coverage bands in the 2D cones (remembered per browser).
   const [showDoriZones, setShowDoriZones] = useState(() => {
     try { return localStorage.getItem("scp.showDori") !== "0"; } catch { return true; }
@@ -3404,8 +3424,8 @@ export default function SecurityPlanner() {
         if (event.key === "-") { event.preventDefault(); zoomBy(0.8); return; }
         if (event.key.toLowerCase() === "f") { event.preventDefault(); zoomToSelection(); return; }
         if (event.key.toLowerCase() === "n") { event.preventDefault(); viewRef.current?.resetNorth(); return; }
-        if (event.key.toLowerCase() === "q") { event.preventDefault(); viewRef.current?.rotateBy(-22.5); return; }
-        if (event.key.toLowerCase() === "e") { event.preventDefault(); viewRef.current?.rotateBy(22.5); return; }
+        // (Q turns the view one way, Shift+Q the other: E is the Fence tool)
+        if (event.key.toLowerCase() === "q") { event.preventDefault(); viewRef.current?.rotateBy(event.shiftKey ? 22.5 : -22.5); return; }
         // Nudge the selection with the arrow keys (Shift = 10 ft)
         if (selectedId && event.key.startsWith("Arrow")) {
           const item = items.find(i => i.id === selectedId);
@@ -4785,6 +4805,18 @@ export default function SecurityPlanner() {
   const WORKFLOW_ORDER: WorkflowStepId[] = ["site", "buildings", "cameras", "review", "report"];
   const activeStep: WorkflowStepId = activeStepChoice ?? WORKFLOW_ORDER.find(id => !workflowStepsDone[id]) ?? "report";
   // A step shows its panel (a workspace with that step's tools); it never locks the user in.
+  // Show me (GlideLine's): a setting's step opened, its thing picked, the control pointed at
+  const showMe = (t: Topic) => {
+    if (!t.where) return;
+    setPovCamId(null);
+    if (narrow) setSheet("half");
+    else setSidebarOpen(true);
+    showSetting(t.where, {
+      step: st => handleWorkflowStep(st),
+      items: () => currentItemsRef.current,
+      select: id => { setSelectedId(id); setIsRightPanelOpen(true); }
+    }).then(problem => { if (problem) showExportNotice(problem, "info"); });
+  };
   const handleWorkflowStep = (step: WorkflowStepId) => {
     setActiveStepChoice(step);
     setExportNotice(null);
@@ -5197,8 +5229,10 @@ export default function SecurityPlanner() {
             ...items.filter(i => i.type === "camera").map(i => ({ id: i.id, label: (i as CameraItem).label || "Camera", kind: "camera" as const })),
             ...items.filter(i => i.type === "target").map(i => ({ id: i.id, label: (i as TargetItem).label || "Spot", kind: "spot" as const, hint: "spot to protect" })),
             ...items.filter(i => i.type === "building").map((i, n) => ({ id: i.id, label: (i as BuildingItem).label?.trim() || `Building ${n + 1}`, kind: "building" as const })),
-            ...STEPS.map((st, n) => ({ id: st.id, label: st.label, kind: "step" as const, hint: `step ${n + 1}` }))
+            ...STEPS.map((st, n) => ({ id: st.id, label: st.label, kind: "step" as const, hint: `step ${n + 1}` })),
+            ...TOPICS.map(t => ({ id: t.id, label: t.title, kind: "help" as const, hint: t.where ? "show me" : "help", words: t.words }))
           ]}
+          onHelp={id => { const t = TOPICS.find(x => x.id === id); if (t?.where) showMe(t); else setHelpOpen(id); }}
           onPick={id => { setPovCamId(null); selectFromList(id); }}
           onStep={st => { setPovCamId(null); handleWorkflowStep(st); }}
           onClose={() => setGoToOpen(false)}
@@ -5351,8 +5385,18 @@ export default function SecurityPlanner() {
         onAddViewToReport={() => (viewMode === "iso3d" ? add3dToExportList() : addPlanToExportList())}
         onShortcuts={() => setShowShortcuts(true)}
         onTour={() => setShowTour(true)}
+        onHelp={() => setHelpOpen(true)}
       />
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {helpOpen && (
+        <HelpGuide
+          start={typeof helpOpen === "string" ? helpOpen : undefined}
+          onShow={t => { setHelpOpen(null); showMe(t); }}
+          onShortcuts={() => { setHelpOpen(null); setShowShortcuts(true); }}
+          onTour={() => { setHelpOpen(null); setShowTour(true); }}
+          onClose={() => setHelpOpen(null)}
+        />
+      )}
       {showTour && <Tour onClose={() => setShowTour(false)} />}
 
       {demAlignMode && demPreview && (
@@ -6508,12 +6552,10 @@ export default function SecurityPlanner() {
 
               {/* At the property: put it where you're standing (your location on, from the map's locate button) */}
               {(selectedItem.type === "camera" || selectedItem.type === "target" || selectedItem.type === "recorder" || selectedItem.type === "pole" || selectedItem.type === "tree") && !selectedItem.locked && (
-                <div className={panelSection}>
-                  <MoveHere item={selectedItem} unitsPerFoot={planGeoRef?.unitsPerFoot ?? 1} onMove={(at) => {
-                    updateItem(selectedItem.id, { x: at.x, y: at.y, ...(selectedItem.type === "camera" && (selectedItem as CameraItem).mount?.type === "building" ? { mount: { ...(selectedItem as CameraItem).mount!, type: "free" as const } } : {}) } as Partial<CanvasItem>);
-                    setTimeout(() => saveHistory(), 30);
-                  }} />
-                </div>
+                <MoveHere className={panelSection} item={selectedItem} unitsPerFoot={planGeoRef?.unitsPerFoot ?? 1} onMove={(at) => {
+                  updateItem(selectedItem.id, { x: at.x, y: at.y, ...(selectedItem.type === "camera" && (selectedItem as CameraItem).mount?.type === "building" ? { mount: { ...(selectedItem as CameraItem).mount!, type: "free" as const } } : {}) } as Partial<CanvasItem>);
+                  setTimeout(() => saveHistory(), 30);
+                }} />
               )}
 
               {selectedItem.type === "pole" && (() => {
