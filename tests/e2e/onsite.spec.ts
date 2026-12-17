@@ -67,3 +67,17 @@ test.describe("on site with a phone", () => {
     expect(after.rotation).toBe(90);
   });
 });
+
+test("with your location off, a camera's panel has no empty box where Move here would be", async ({ page }) => {
+  await placeWithKey(page, "c", 0.4, 0.5);
+  await page.keyboard.press("Escape");
+  const [cam] = await itemsOfType(page, "camera");
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  const inspector = page.getByLabel("Inspector");
+  await expect(inspector.getByTestId("camera-verdict")).toBeVisible();
+  await expect(inspector.getByTestId("move-here")).toHaveCount(0);
+  // (every framed section holds something: words or a control)
+  const empty = await inspector.evaluate(root => [...root.querySelectorAll<HTMLElement>("div[class*='rounded-xl']")]
+    .filter(d => d.getBoundingClientRect().height > 0 && !(d.textContent ?? "").trim() && !d.querySelector("input, select, button, canvas, svg, img")).length);
+  expect(empty).toBe(0);
+});
