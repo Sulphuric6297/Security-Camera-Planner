@@ -1,5 +1,9 @@
 # Security Camera Planner — working rules
 
+**Start here, every session: read `docs/CHECKLIST.md`.** It is the owner's every request, word for
+word, and the work still open. Work through its unticked items in order without asking, and tick an
+item only once it is seen working on screen, tested, green in CI, merged and deployed.
+
 Static React + Vite + TypeScript app, hosted on GitHub Pages. No API keys, no backend.
 
 ## Privacy (never break this)

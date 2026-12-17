@@ -1,0 +1,94 @@
+# The owner's requests: the master checklist
+
+**Read this file first, in every session, and again before each piece of work.** It holds every
+request the owner has made for this app, word for word, and the work each one means. Nothing here
+is done until it is ticked, and an item is ticked only when all of these are true:
+
+1. It works in the app: seen on screen (before/after screenshots shown to the owner).
+2. It has a test, and the pull request's full CI run is green.
+3. It is merged into `main` and the deploy finished.
+
+Unticked items are worked through in order, without asking. When an item turns out bigger, split it
+here; when one is left out on purpose, say why here. Never drop an item silently.
+
+## The requests, word for word
+
+1. "take all the great gains from the disc golf app and add it to the security camera planner app.
+   trees, textures, features, layout. just give it a different theme."
+2. "forget about the self hosting feature for now."
+3. "when adding features. never loose sight of the focus of the app. too visulize what cameras will
+   be lloking at based on realistic recration of a locaiton. intitive design is key and ease of use
+   is important" (**the guiding principle**: every item must make the place more real for the
+   cameras, or make the app easier to use)
+4. "i want the tree models from glideline."
+5. "Start ground and sky"
+6. "i want yout o come up with a plan on porting everything over and design it in a way that works
+   the way i said it should. doing so step by step. withought asking me"
+7. "Once all is imported. Work on the ui. And the ux. Do research on what would make a good app for
+   this purpose. And design arpund your research while following my guiding principle"
+8. "lets work on making the import processs as nice as glideline."
+9. "it doesn't bring in roads or anyhting else. i want you to bring over EVERYTHING from glideline
+   that would be helpful for camplan."
+10. "you also never redesigned the UI. like I asked. go back through all my requests and get
+    everythign done"
+11. "don't stop till you confirm you did everything I have asked" / "come up witha plan so that you
+    don't forget. and can't forget."
+
+## Done
+
+- [x] Tree models from GlideLine (ez-tree, species, New shape) — PR #1 (requests 1, 4)
+- [x] Textures: photographed ground scans, building siding and roofing — PR #1 (1)
+- [x] Ground and sky: ground scans, photo sky, sky light, soft shadows, grass blades — PR #1 (5)
+- [x] Fences, walls, hedges and pools as drawn items — PR #1 (1)
+- [x] Trees measured from the air (USGS LiDAR) on import — PR #1 (1)
+- [x] Phone layout, Go to, Map panel, mounting advice, daylight by default — PR #1 (7, partly)
+- [x] The import's flow: full-screen map, search, frame, What comes in, checklist, ready card — PR #2 (8)
+- [x] No self-hosting (left out on purpose) (2)
+
+## A. The import brings in everything around the home (requests 1, 8, 9)
+
+GlideLine's import (`lib/importSite.ts`, `lib/geo/osm.ts`) brings in far more than this app's. Each
+of these comes in as the app's own items, at real size, draped on the ground, clipped to the site,
+replaced (not doubled) on re-import, each with its switch in What comes in, its row on the
+checklist while it comes in, and its count on the card after.
+
+- [ ] Roads (asphalt, as wide as their lanes or their kind of road)
+- [ ] Driveways (`service=driveway`)
+- [ ] Sidewalks, footpaths, cycleways and steps as walkways (their surface)
+- [ ] Parking lots as paved areas
+- [ ] Ponds, lakes and rivers as water; streams as water along their line
+- [ ] Swimming pools mapped in OpenStreetMap as pools
+- [ ] Fences, walls and hedges, of their mapped kind and height
+- [ ] Single mapped trees and rows of trees (where no measured or photo tree stands)
+- [ ] Woods filled with trees where nothing measured them
+- [ ] Street lights and utility poles (what lights the scene at night; poles cameras can go on)
+- [ ] Buildings' mapped height, floors and roof shape used for their walls and roof
+- [ ] More items from the inventory below, as listed there
+
+## B. The main screen redesigned (requests 1 "layout", 7, 10)
+
+What shipped in PR #1 were additions; the main screen still looks like the old app. This is the
+real redesign: GlideLine's layout, in this app's theme, designed around the research
+(`docs/REDESIGN.md`) and the guiding principle.
+
+- [ ] Screenshot GlideLine's and this app's main screens side by side; write down the layout to
+      build (header, side panel, tool bar, inspector, view switch, map controls), in `docs/REDESIGN.md`
+- [ ] Build the new header
+- [ ] Build the new side panel (steps and the selection)
+- [ ] Build the new tool bar
+- [ ] Build the new selection panel (inspector)
+- [ ] Map controls and view switch
+- [ ] Check every step (Site, Buildings, Cameras, Review, Report) on the new layout, desktop and phone
+
+## C. Everything else from GlideLine that helps (request 9)
+
+Filled in from the full inventory of GlideLine against this app (3D scene, editing tools, panels,
+data). Each one stays in or out by the guiding principle, with the reason written here.
+
+- [ ] (inventory in progress: items are added here as it lands)
+
+## D. Confirm all of it (request 11)
+
+- [ ] Every item above ticked, or left out with its reason written here
+- [ ] Before/after screenshots of each area shown to the owner
+- [ ] Merged and deployed; the owner told plainly what was done and what wasn't
