@@ -906,3 +906,18 @@ export const roofHeights = (m: Pick<Measured, "nx" | "ny" | "cell" | "ground" | 
   const eaves = Math.max(6, at(0.1)), ridge = Math.max(eaves, at(0.9));
   return { eaves: Math.min(80, eaves), ridge: Math.min(100, ridge), flat: ridge - eaves < 2.5 };
 };
+
+/** A measured tree grown `years` years (GlideLine's): each year it grows less the nearer it is to a
+ * tree's full height (small trees fastest, about 2 to 2½ ft a year; tall ones hardly), its crown
+ * widening with it. Conifers grow a little slower, and taller. */
+export const grownTree = (t: LidarTree, years: number): LidarTree => {
+  const [x, y, h0, r0, conifer] = t;
+  const full = conifer ? 120 : 100, fast = conifer ? 2.2 : 2.6, widen = 0.8;
+  let h = h0, r = r0;
+  for (let i = 0; i < Math.round(years); i++) {
+    const h2 = h + fast * Math.max(0, 1 - h / full) ** 1.5;
+    r *= (h2 / Math.max(1, h)) ** widen;
+    h = h2;
+  }
+  return [x, y, Math.round(h * 10) / 10, Math.round(r * 10) / 10, conifer];
+};

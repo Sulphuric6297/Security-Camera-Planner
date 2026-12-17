@@ -1,8 +1,8 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
-import { findBushes, groundOnGrid, roofHeights } from "../../src/lib/lidar";
+import { findBushes, groundOnGrid, grownTree, roofHeights } from "../../src/lib/lidar";
 import { readFileSync } from "fs";
 import { createLazPerf } from "laz-perf";
-import { test, expect, importSite, itemsOfType, project, terrainRelief, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
+import { test, expect, importSite, itemsOfType, project, siteReady, terrainRelief, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
 import { getGeoBounds } from "../../src/lib/geo/core";
 import { lidarTreeItems } from "../../src/lib/geo/detectSite";
 import { claim, coveredAt, depthFor, findTrees, gather, gatherer, measureSite, readTile, siteBox, surveyYear, tilesFor, tilesOver, withoutWires, type LazReader, type LidarTree } from "../../src/lib/lidar";
@@ -102,11 +102,29 @@ test("before it comes in, the Trees switch says they'll be measured from the air
   await expect(page.getByTestId("bring-trees")).toContainText("measured from the air · 2021 survey");
 });
 
+test("the measured trees as the survey found them, with Grow to today switched off", async ({ page }) => {
+  await withLidar(page);
+  await page.locator('nav[aria-label="Steps"] button').first().click();
+  await page.getByLabel("Search address").fill("123 Main St Fra");
+  await page.getByRole("button", { name: /123 Main St/ }).click();
+  await expect(page.getByTestId("bring-trees")).toContainText("2021 survey");
+  await page.getByTestId("import-more").locator("summary").click();
+  await page.getByLabel("Grow the measured trees to today").uncheck();
+  await page.getByTestId("import-site").click();
+  const summary = await siteReady(page);
+  expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
+  const trees = await itemsOfType(page, "tree");
+  const tallest = Math.max(...TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140).map(([, , h]) => h * FT));
+  expect(Math.abs(Math.max(...trees.map(t => t.height)) - tallest)).toBeLessThan(3);
+});
+
 test("import brings in the trees measured from the air at their real height, in place of the photo's; re-import replaces them", async ({ page }) => {
   test.setTimeout(180_000); // two full imports
   await withLidar(page);
   const summary = await importSite(page);
-  expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
+  // (grown by the years since the made-up 2021 survey, as they will have)
+  const years = new Date().getFullYear() - 2021;
+  expect(summary).toMatch(new RegExp(`Placed \\d+ trees measured from the air \\(USGS LiDAR 2021, grown ${years} years? since\\)\\.`));
   // The survey covers the whole site: its own bare earth is the terrain (the made-up survey rises
   // 0.02 m a meter eastward: about 8 ft across the 400 ft site)
   await expect(page.getByTestId("step-panel")).toContainText("bare earth (about a yard apart)");
@@ -116,7 +134,8 @@ test("import brings in the trees measured from the air at their real height, in 
   expect(summary).not.toContain("found on the photo");
   const trees = await itemsOfType(page, "tree");
   // The survey's 7 trees inside the 400 x 280 ft site, each where it stands, as tall and as wide as
-  // it is (one half under the neighbor's roof outline: its crown is cut there, its height isn't)
+  // it is now, grown since the survey (one half under the neighbor's roof outline: its crown is cut
+  // there, its height isn't)
   const inSite = TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140);
   expect(trees).toHaveLength(inSite.length);
   expect(trees.every(t => t.importSource === "lidar" && t.treeType === "deciduous")).toBe(true);
@@ -125,8 +144,9 @@ test("import brings in the trees measured from the air at their real height, in 
     const t = trees.reduce((a, b) => (Math.hypot(b.x - at.x, b.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? b : a));
     const underRoof = e === 30 && n === 20;
     expect(Math.hypot(t.x - at.x, t.y - at.y)).toBeLessThan(underRoof ? 10 : 5);
-    expect(Math.abs(t.height - h * FT)).toBeLessThan(3);
-    if (!underRoof) expect(Math.abs(t.radius - r * FT)).toBeLessThan(5);
+    const [, , gh, gr] = grownTree([0, 0, h * FT, r * FT, 0], years);
+    expect(Math.abs(t.height - gh)).toBeLessThan(4);
+    if (!underRoof) expect(Math.abs(t.radius - gr)).toBeLessThan(6);
   }
   // (the photo's tree, where the survey has no tree, is gone: the survey covers the whole site)
   const photo = await page.evaluate(({ lat, lon }) => {

@@ -67,6 +67,9 @@ export function SiteImportDialog(p: {
   onBuildings: (v: boolean) => void;
   osm: boolean;
   onOsm: (v: boolean) => void;
+  /** The measured trees grown by the years since the survey. */
+  growTrees: boolean;
+  onGrowTrees: (v: boolean) => void;
   /** The newest LiDAR survey over the frame (null: none; undefined: still looking). */
   survey: { year: number } | null | undefined;
   exaggeration: number;
@@ -254,6 +257,12 @@ export function SiteImportDialog(p: {
           </div>
           <p className="mt-1">Real is best for true camera views; taller shows gentle slopes.</p>
         </div>
+        {p.survey && p.survey.year > 0 && (
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" className="mt-0.5 accent-emerald-500" checked={p.growTrees} onChange={e => p.onGrowTrees(e.target.checked)} aria-label="Grow the measured trees to today" />
+            <span><span className="font-semibold text-slate-200">Grow the measured trees to today</span><br />The survey was flown in {p.survey.year}; trees have grown since (about 2 ft a year while young).</span>
+          </label>
+        )}
         <div>
           <div className="font-semibold text-slate-200 mb-1">Your own map image</div>
           <p>A screenshot of your property, north up. Draw the frame round the same area and the ground and buildings line up with it.</p>

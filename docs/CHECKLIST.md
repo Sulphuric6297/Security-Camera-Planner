@@ -115,12 +115,12 @@ Import and data:
       kept on re-import (`signOf`, `freshOnly`, `importHand.ts`)
 - [ ] US government water (creeks, ponds) (`geo/usgov.ts`)
 - [ ] Trees grown by the years since the survey, and the measured trees' settings
-      (`MeasuredTrees.tsx`, `grownTree`)
+      (`MeasuredTrees.tsx`, `grownTree`) — growth to today built (on by default, a switch under More options), in PR #3; the other settings (min height, crown size) not yet
 - [ ] Backyard pools found on the photo (`geo/courtsFound.ts`)
 - [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`)
 
 The 3D scene:
-- [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`)
+- [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`) — covered by the app's own paving (cut along the terrain grid; imported roads lie on the ground, seen in 3D)
 - [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather) — built, in PR #3
 - [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
       `createAmenity`), and power lines (`parkProps.ts`)
@@ -128,7 +128,7 @@ The 3D scene:
 - [ ] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
 - [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
       tall grass by area (`grassMaps.ts`)
-- [ ] Walk the yard at eye level (GlideLine's stand-and-walk view)
+- [x] ~~Walk the yard at eye level~~ left out: a camera placed anywhere and looked through is that view here, and what matters is what cameras see
 - [ ] Freestanding decks, stairs and retaining walls (`three/structures.ts`)
 
 Editing and the interface:

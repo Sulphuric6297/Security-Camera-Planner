@@ -75,7 +75,7 @@ import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
-import { groundOnGrid } from "./src/lib/lidar";
+import { groundOnGrid, grownTree } from "./src/lib/lidar";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchMapped, type OsmFeature } from "./src/lib/geo/osm";
 import { frontDoorAt, notATree, osmItems } from "./src/lib/osmItems";
@@ -170,6 +170,8 @@ export default function SecurityPlanner() {
   const [importCars, setImportCars] = useState(false);
   // Roads, driveways, sidewalks, parking, water, fences, hedges and mapped trees from OpenStreetMap
   const [importOsm, setImportOsm] = useState(true);
+  // The measured trees grown by the years since the survey was flown (GlideLine's), on by default
+  const [growTrees, setGrowTrees] = useState(true);
   const [buildingCandidates, setBuildingCandidates] = useState<BuildingCandidate[]>([]);
   const [buildingScan, setBuildingScan] = useState<{ state: "idle" | "loading" | "done" | "error"; message: string }>({ state: "idle", message: "" });
   // Lining the found footprints up with the photo: automatic, with manual nudges as a fallback.
@@ -1424,7 +1426,10 @@ export default function SecurityPlanner() {
       if (importTreesCars) lidarStatus(lidarFraction);
       const lidar = await lidarJob;
       lidarShown = false;
-      const measuredTrees = lidar ? lidarTreeItems(lidar.trees, area, unitsPerFoot) : [];
+      // (grown by the years since the survey, where it's older than today: trees keep growing)
+      const surveyYearNow = lidar?.surveys[0]?.year ?? 0;
+      const grownYears = lidar && growTrees && surveyYearNow ? Math.max(0, new Date().getFullYear() - surveyYearNow) : 0;
+      const measuredTrees = lidar ? lidarTreeItems(grownYears ? lidar.trees.map(t => grownTree(t, grownYears)) : lidar.trees, area, unitsPerFoot) : [];
       // The bushes the survey measured (GlideLine's): foundation shrubs that hide doors and windows
       const bushCount = lidar?.bushes?.length ?? 0;
       for (const [x, y, h, r] of lidar?.bushes ?? []) {
@@ -1501,7 +1506,7 @@ export default function SecurityPlanner() {
         const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
         const photoParts = found ? [found.trees.length ? n(found.trees.length, "tree") : "", found.vehicles.length ? n(found.vehicles.length, "parked car") : ""].filter(Boolean) : [];
         const parts = [
-          measuredTrees.length ? `${measuredTrees.length - bushCount ? n(measuredTrees.length - bushCount, "tree") : ""}${measuredTrees.length - bushCount && bushCount ? " and " : ""}${bushCount ? `${bushCount} bush${bushCount === 1 ? "" : "es"}` : ""} measured from the air (${lidar!.source})` : "",
+          measuredTrees.length ? `${measuredTrees.length - bushCount ? n(measuredTrees.length - bushCount, "tree") : ""}${measuredTrees.length - bushCount && bushCount ? " and " : ""}${bushCount ? `${bushCount} bush${bushCount === 1 ? "" : "es"}` : ""} measured from the air (${lidar!.source}${grownYears ? `, grown ${grownYears} year${grownYears === 1 ? "" : "s"} since` : ""})` : "",
           photoParts.length ? `${photoParts.join(" and ")} found on the photo` : ""
         ].filter(Boolean);
         if (parts.length) objectsText = ` Placed ${parts.join(" and ")}${photoParts.length ? "; remove any that are wrong" : ""}.`;
@@ -5084,6 +5089,8 @@ export default function SecurityPlanner() {
           onBuildings={setImportBuildings}
           osm={importOsm}
           onOsm={setImportOsm}
+          growTrees={growTrees}
+          onGrowTrees={setGrowTrees}
           survey={surveyHere}
           exaggeration={elevationExaggeration}
           onExaggeration={setElevationExaggeration}
