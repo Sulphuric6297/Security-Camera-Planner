@@ -77,7 +77,7 @@ import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImage
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchOsmFeatures, type OsmFeature } from "./src/lib/geo/osm";
-import { osmItems } from "./src/lib/osmItems";
+import { notATree, osmItems } from "./src/lib/osmItems";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
 import { PlaceSuggestion, fetchPlaceSuggestions, resolveSiteLocation } from "./src/lib/geo/geocode";
@@ -1472,7 +1472,16 @@ export default function SecurityPlanner() {
           // (the trees that stand already: your own, the measured ones and the photo's, placed just now)
           const standing = [...(now.filter(i => i.type === "tree" && !(i as TreeItem).importSource) as TreeItem[]), ...measuredTrees, ...(found?.trees ?? [])].map(t => ({ x: t.x, y: t.y }));
           const { items: mapped, counts: c } = osmItems(features, { bounds: geoBounds, area, unitsPerFoot }, { trees: standing, buildings: outlines });
-          setItems(prev => [...prev.filter(i => !((i.type === "paving" || i.type === "tree" || i.type === "pole") && (i as PavingItem | TreeItem | PoleItem).importSource === "osm")), ...mapped]);
+          // (the measured and photo trees that stand on a road, a lot, a walk or in water, or are a
+          // street light's head, taken out: GlideLine's treeFree and its posts)
+          const free = notATree(mapped, unitsPerFoot);
+          const gone = [...measuredTrees, ...(found?.trees ?? [])].filter(t => free(t)).map(t => t.id);
+          setItems(prev => [...prev.filter(i => !((i.type === "paving" || i.type === "tree" || i.type === "pole") && (i as PavingItem | TreeItem | PoleItem).importSource === "osm") && !gone.includes(i.id)), ...mapped]);
+          if (gone.length && importTreesCars) {
+            const left = measuredTrees.length + (found?.trees.length ?? 0) - gone.length;
+            row("trees", { value: left.toLocaleString() });
+            objectsText += ` Left out ${gone.length} "tree${gone.length === 1 ? "" : "s"}" standing on a road, a lot, a walk or in water, or at a street light.`;
+          }
           setTimeout(() => saveHistory(), 30);
           const said = [c.roads && `${c.roads} road${c.roads === 1 ? "" : "s"}`, c.driveways && `${c.driveways} driveway${c.driveways === 1 ? "" : "s"}`, c.paths && `${c.paths} sidewalk${c.paths === 1 ? "" : "s"} or path${c.paths === 1 ? "" : "s"}`, c.parking && `${c.parking} parking lot${c.parking === 1 ? "" : "s"}`, c.water && `${c.water} water`, c.fences && `${c.fences} fence${c.fences === 1 ? "" : "s"} or hedge${c.fences === 1 ? "" : "s"}`, c.trees && `${c.trees} mapped tree${c.trees === 1 ? "" : "s"}`, c.lights && `${c.lights} street light${c.lights === 1 ? "" : "s"} or pole${c.lights === 1 ? "" : "s"}`].filter(Boolean) as string[];
           row("osm", mapped.length ? { state: "done", value: mapped.length.toLocaleString(), source: said.join(", ") } : { state: "not-here", source: "nothing mapped here" });

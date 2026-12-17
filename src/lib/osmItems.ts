@@ -148,3 +148,14 @@ export const osmItems = (features: OsmFeature[], site: OsmSite, opts: { trees?: 
   }
   return { items, counts };
 };
+
+/** Where no tree stands (GlideLine's treeFree): on a road, a driveway, a walk, a parking lot, in water
+ * or a pool; and a "tree" within 10 ft of a mapped street light or pole is that post (the survey and
+ * the photo both take a lamp's head for a small crown). */
+export const notATree = (items: CanvasItem[], unitsPerFoot: number) => {
+  const surfaces = (items.filter(i => i.type === "paving" && (i as PavingItem).kind !== "fence" && (i as PavingItem).kind !== "patio") as PavingItem[])
+    .map(pv => { const a = (pv.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a); return (pv.points ?? []).map(p => ({ x: pv.x + p.x * cos - p.y * sin, y: pv.y + p.x * sin + p.y * cos })); })
+    .filter(pts => pts.length >= 3);
+  const posts = items.filter(i => i.type === "pole").map(i => ({ x: i.x, y: i.y }));
+  return (p: P) => surfaces.some(pts => pointInPolygonXY(p, pts)) || posts.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= 10 * unitsPerFoot);
+};

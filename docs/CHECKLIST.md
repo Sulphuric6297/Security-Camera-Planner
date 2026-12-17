@@ -107,7 +107,7 @@ Import and data:
 - [ ] Roof colors from the photo, building type, and the front door toward the street
       (`geo/roofColors.ts`, `buildingParts.ts`)
 - [ ] No trees on roads, paving or water, and lamp posts and poles not taken for trees
-      (`treeFree.ts`, `lampLike`, `postsAmong`)
+      (`treeFree.ts`, `lampLike`, `postsAmong`) — built, in PR #3
 - [ ] Photo choices with their dates and seasons, and near-infrared for finding trees and water
       (`geo/photoSources.ts`); woods, water and tree heights from the photo where no survey flew
       (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`)
@@ -121,7 +121,7 @@ Import and data:
 
 The 3D scene:
 - [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`)
-- [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather)
+- [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather) — built, in PR #3
 - [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
       `createAmenity`), and power lines (`parkProps.ts`)
 - [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`)

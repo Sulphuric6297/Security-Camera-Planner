@@ -196,6 +196,20 @@ test.describe("looking through a camera", () => {
     expect(shot.height).toBe(180);
     expect(shot.skyShare).toBeGreaterThan(0.05); // daylight sky at the top
     expect(shot.skyShare).toBeLessThan(0.7); // ground below
+    // Past the site's edge the land goes on from the edge's own heights out to the horizon
+    // (GlideLine's skirt), not a ledge down to a flat disc: shown only in camera pictures
+    const land = await page.evaluate(() => {
+      let m: any = null;
+      (window as any).__scpThree().scene.traverse((o: any) => { if (o.name === "landscape") m = o; });
+      if (!m) return null;
+      const p = m.geometry.getAttribute("position");
+      const ring = p.count / 5, ys: number[] = [];
+      for (let i = 0; i < ring; i++) ys.push(p.getY(i));
+      return { shown: m.visible, edgeRise: Math.max(...ys) - Math.min(...ys), farY: p.getY(p.count - 1) };
+    });
+    expect(land).not.toBeNull();
+    expect(land!.shown).toBe(false); // (back on the map: hidden)
+    expect(land!.edgeRise).toBeGreaterThan(1); // the stub's slope along the edge
   });
 
   test("Night shows the camera's infrared picture: dark beyond its reach, black and white", async ({ page }) => {

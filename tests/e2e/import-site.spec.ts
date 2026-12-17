@@ -1,7 +1,7 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { fetchOsmBuildings, osmRoof } from "../../src/lib/geo/buildings";
 import { osmFeaturesFrom } from "../../src/lib/geo/osm";
-import { clipLine, osmItems } from "../../src/lib/osmItems";
+import { clipLine, notATree, osmItems } from "../../src/lib/osmItems";
 import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withOsm, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
@@ -303,6 +303,17 @@ pure.describe("OpenStreetMap features (pure logic)", () => {
     const zig = clipLine([{ x: 50, y: 50 }, { x: 50, y: 150 }, { x: 80, y: 150 }, { x: 80, y: 50 }], r);
     pureExpect(zig).toHaveLength(2);
     pureExpect(clipLine([{ x: 200, y: 0 }, { x: 300, y: 0 }], r)).toEqual([]);
+  });
+
+  pure("no tree stands on a road, a lot or in water, or at a street light (it's the light's head)", () => {
+    const road = { id: "r", type: "paving", kind: "road", surface: "asphalt", label: "Road", x: 50, y: 10, rotation: 0, width: 100, height: 20, points: [{ x: -50, y: -10 }, { x: 50, y: -10 }, { x: 50, y: 10 }, { x: -50, y: 10 }] };
+    const patio = { ...road, id: "p", kind: "patio", y: 80 };
+    const light = { id: "l", type: "pole", kind: "light", label: "Street light", x: 20, y: 40, rotation: 0, height: 18 };
+    const free = notATree([road, patio, light] as any, 1);
+    pureExpect(free({ x: 30, y: 12 })).toBe(true); // on the road
+    pureExpect(free({ x: 24, y: 44 })).toBe(true); // 6 ft from the light
+    pureExpect(free({ x: 60, y: 50 })).toBe(false); // the lawn
+    pureExpect(free({ x: 30, y: 82 })).toBe(false); // (a patio can have a tree in a planter by it)
   });
 
   pure("a mapped tree isn't put where a tree already stands, or on a roof", () => {

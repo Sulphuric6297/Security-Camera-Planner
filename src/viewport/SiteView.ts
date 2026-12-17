@@ -933,6 +933,11 @@ export class SiteView {
         photo.scale.setScalar(c.far * 0.9);
       } else this.skyDome.visible = true;
     }
+    // (the land round the site carried out to the horizon from its own edge (GlideLine's skirt); the
+    // flat disc under it only far out, past where the skirt levels off)
+    // (lit flat with no ground texture: a little lighter than the photo's average reads as the same lawn)
+    const land = this.ground.landscape(doc, this.photoTone().clone().multiplyScalar(1.3));
+    land.visible = true;
     this.horizon.visible = true;
     this.skyDome.position.copy(eye);
     this.skyDome.scale.setScalar(c.far * 0.9);
@@ -974,6 +979,7 @@ export class SiteView {
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, this.size.width, this.size.height);
     this.horizon.visible = false;
+    land.visible = false;
     this.skyDome.visible = false;
     if (this.photoSky.mesh) this.photoSky.mesh.visible = false;
     this.batchTrees(false);
