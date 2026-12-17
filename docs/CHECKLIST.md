@@ -124,7 +124,7 @@ The 3D scene:
 - [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather) — built, in PR #3
 - [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
       `createAmenity`), and power lines (`parkProps.ts`)
-- [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`)
+- [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`) — ponds lie level, streams follow the ground: built, in PR #3 (no carved beds)
 - [ ] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
 - [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
       tall grass by area (`grassMaps.ts`)

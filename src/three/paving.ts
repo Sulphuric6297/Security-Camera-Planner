@@ -152,7 +152,19 @@ const createPool = (item: PavingItem, groundAt: (x: number, y: number) => number
 
 /** A pond or a stream: GlideLine's water reflecting the sky, lying on the ground, no edge. */
 const createWater = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, upf: number) => {
-  const group = createPaving({ ...item, kind: "patio", surface: "concrete" }, groundAt, grid, upf);
+  // A pond lies level (GlideLine's waterLevel), at the highest ground within it so none shows through;
+  // a stream (a path) runs down the ground with it
+  let level = groundAt;
+  if (!item.path?.length) {
+    const pts = buildingWorldPoints(item as unknown as BuildingItem);
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    let top = -Infinity;
+    for (const p of pts) top = Math.max(top, groundAt(p.x, p.y));
+    const step = Math.max(grid || 20, (Math.max(...xs) - Math.min(...xs)) / 12);
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) top = Math.max(top, groundAt(x, y));
+    if (Number.isFinite(top)) level = () => top;
+  }
+  const group = createPaving({ ...item, kind: "patio", surface: "concrete" }, level, grid, upf);
   group.traverse(o => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;

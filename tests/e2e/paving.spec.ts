@@ -48,6 +48,24 @@ base.describe("paving on the ground (pure logic)", () => {
     baseExpect(clipToBox(tri, 20, 20, 30, 30)).toHaveLength(0);
   });
 
+  base("a pond lies level on sloping ground (at its highest ground, so none shows through); a stream runs down with it", () => {
+    const ground = (x: number) => x / 10;
+    const heights = (pv: PavingItem) => {
+      const ys: number[] = [];
+      createPaving(pv, x => ground(x), 20).traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.name === "pond-water") { const p = m.geometry.getAttribute("position"); for (let i = 0; i < p.count; i++) ys.push(p.getY(i) + m.position.y); } });
+      return ys;
+    };
+    const pond = createItem("paving", 50, 60, { pavingKind: "water" }) as PavingItem;
+    const ys = heights(pond);
+    baseExpect(ys.length).toBeGreaterThan(2);
+    baseExpect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.01);
+    // (the pond is 30 ft wide: its east bank is 1.5 ft above its middle; the water is up there)
+    baseExpect(Math.min(...ys)).toBeGreaterThan(ground(50 + 15) - 0.01);
+    const stream = { ...pond, ...createItem("paving", 50, 60, { pavingKind: "road" }), kind: "water" } as PavingItem;
+    const sy = heights(stream);
+    baseExpect(Math.max(...sy) - Math.min(...sy)).toBeGreaterThan(0.5);
+  });
+
   base("a driveway follows a sloping ground, faces up and covers exactly its shape", () => {
     const pv = { ...(createItem("paving", 50, 60, { pavingKind: "driveway" }) as PavingItem), rotation: 30 };
     // Ground rising 1 ft for every 10 ft east
