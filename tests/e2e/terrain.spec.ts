@@ -51,7 +51,7 @@ test.describe("terrain & elevation", () => {
   });
 
   test("the Woods brush plants spaced-out trees off the buildings; Shift clears them; Undo", async ({ page }) => {
-    test.setTimeout(180_000); // every brush step redraws the 3D view (slow without a GPU)
+    test.setTimeout(300_000); // every brush step redraws the 3D view with all its real trees (slow without a GPU)
     await importSite(page);
     const before = (await itemsOfType(page, "tree")).length;
     await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: "Terrain" }).click();
