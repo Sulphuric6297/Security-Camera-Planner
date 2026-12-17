@@ -5965,6 +5965,7 @@ export default function SecurityPlanner() {
                   settingsOpen={inspectorVisible}
                   onSettings={() => setPovSettings(v => !v)}
                   rightInset={inspectorVisible && !narrow ? 330 : 0}
+                  onAim={(rotation, pitch) => updateItem(povCamera.id, { rotation, pitch } as Partial<CameraItem>)}
                 />
               )}
               rightInset={inspectorVisible && !narrow ? 330 : 0}

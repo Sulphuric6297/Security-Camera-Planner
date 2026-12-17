@@ -137,7 +137,7 @@ The 3D scene:
 Editing and the interface:
 - [ ] Your location on the map and placing a camera where you stand (`MyLocation.tsx`,
       `PlaceByGps.tsx`) — built, in PR #3
-- [ ] An on-site view by GPS and compass: look through the planned camera with the phone (`OnSite.tsx`)
+- [ ] An on-site view by GPS and compass: look through the planned camera with the phone (`OnSite.tsx`) — Aim with phone built (in the camera's view, a phone's compass and tilt aim it), in PR #3
 - [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`) — built, in PR #3
 - [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
 - [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`) — the tour built (from the start card and the More menu), in PR #3; the step panel is this app's getting-started checklist
