@@ -24,3 +24,10 @@ export const sunPosition = (date: Date, lat: number, lon: number) => {
   const azSouth = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
   return { azimuth: (((azSouth / RAD + 180) % 360) + 360) % 360, altitude: altitude / RAD };
 };
+
+/** A clear afternoon at a site today: 2 pm by the sun there (solar time at its longitude, so it's
+ * the site's afternoon wherever the browser is). */
+export const afternoonAt = (now: number, lon: number) => {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0) + (14 - lon / 15) * 3600_000;
+};

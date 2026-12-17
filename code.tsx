@@ -79,7 +79,7 @@ import { MAP_IMAGERY_SOURCES, MapImagerySource, fetchMapImagery } from "./src/li
 import { OPEN_PART_DEFAULTS, hasRailing, insetParts, nearestEdge, nearestSide, openPartsOf, partAlongEdge, partEntries, partRoof, partSides, partToEdge } from "./src/lib/openParts";
 import { spotsFromBuildings, protectFrom, type ProtectFrom } from "./src/lib/protectSpots";
 import { findModel, loadCatalog } from "./src/lib/cameraCatalog";
-import { sunPosition } from "./src/lib/sun";
+import { afternoonAt, sunPosition } from "./src/lib/sun";
 import { FLOOR_PRESETS, OPENING_DEFAULTS, STORY_PRESETS, autoOpenings, floorOf, isDoor, openingAt, openingPlace, openingPoint, pastedOpening, placeOpening, storiesOf, storyPresetOf, wallForStories, wallPieces, withFloorHeight } from "./src/lib/openings";
 import { doorsOnWalls } from "./src/three/buildings";
 import { buildingRoofKind, gableWallsOf, toggleGableWall } from "./src/three/buildingMesh";
@@ -253,15 +253,19 @@ export default function SecurityPlanner() {
 
   // The latest camera list from the site (models added since this version was built)
   useEffect(() => { void loadCatalog(); }, []);
-  // The sun: for a chosen moment (ms) or now (null), at the site, for real shadows
-  const [sunTime, setSunTime] = useState<number | null>(null);
+  // The sun at the site, for real light and shadows: a clear afternoon today unless a time is
+  // picked (a plan made in the evening still shows the place by day; night is its own check),
+  // or the real time now. `sunTime`: the moment picked (ms), when sunMode is "set".
+  const [sunMode, setSunMode] = useState<"afternoon" | "now" | "set">("afternoon");
+  const [sunTime, setSunTimeRaw] = useState<number | null>(null);
+  const setSunTime = (t: number | null) => { setSunTimeRaw(t); setSunMode(t === null ? "now" : "set"); };
   const [sunOpen, setSunOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
-    if (sunTime !== null) return;
+    if (sunMode !== "now") return;
     const t = window.setInterval(() => setNowTick(Date.now()), 60000);
     return () => window.clearInterval(t);
-  }, [sunTime]);
+  }, [sunMode]);
   // The right-click menu: where it opened and what it is for
   const [ctxMenu, setCtxMenu] = useState<ContextInfo | null>(null);
   // A building's windows and doors as an editable list: the automatic ones (and a door at each
@@ -3711,11 +3715,12 @@ export default function SecurityPlanner() {
   };
 
   // --- What the map view shows, and what it reports back ---
-  const sunMoment = new Date(sunTime ?? nowTick);
+  const sunAt = sunMode === "set" && sunTime !== null ? sunTime : sunMode === "now" ? nowTick : afternoonAt(nowTick, siteLocation?.lon ?? 0);
+  const sunMoment = new Date(sunAt);
   const sunNow = useMemo(
-    () => (siteLocation ? sunPosition(new Date(sunTime ?? nowTick), siteLocation.lat, siteLocation.lon) : null),
+    () => (siteLocation ? sunPosition(new Date(sunAt), siteLocation.lat, siteLocation.lon) : null),
     // Recomputed each minute for "now", and whenever the chosen time changes
-    [siteLocation, sunTime, nowTick]
+    [siteLocation, sunAt]
   );
   const viewDoc = useMemo<ViewDoc>(() => ({
     items,
@@ -6105,16 +6110,20 @@ export default function SecurityPlanner() {
                       title="Sun and shadows: pick the date and time"
                     >
                       <Sun className="w-3.5 h-3.5 text-amber-300" />
-                      {sunTime === null ? "Now" : sunMoment.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                      {sunMode === "afternoon" ? "Afternoon" : sunMode === "now" ? "Now" : sunMoment.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                       {sunNow && sunNow.altitude <= 0 && <span className="text-slate-400">· night</span>}
                     </button>
                     {sunOpen && (
                       <div data-popover className="absolute bottom-full mb-2 left-0 w-72 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-3 space-y-2.5 z-50" data-testid="sun-panel">
                         <div className="flex items-center justify-between">
                           <div className="text-xs font-semibold text-slate-100">Sun and shadows</div>
-                          <button onClick={() => setSunTime(null)} aria-pressed={sunTime === null} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${sunTime === null ? "border-amber-400/50 bg-amber-500/20 text-amber-100" : "border-white/10 text-slate-300 hover:bg-white/10"}`}>
-                            Now
-                          </button>
+                          <div className="flex gap-1">
+                            {(["afternoon", "now"] as const).map(m => (
+                              <button key={m} onClick={() => { setSunMode(m); setNowTick(Date.now()); }} aria-pressed={sunMode === m} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${sunMode === m ? "border-amber-400/50 bg-amber-500/20 text-amber-100" : "border-white/10 text-slate-300 hover:bg-white/10"}`}>
+                                {m === "afternoon" ? "Afternoon" : "Now"}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                         <label className="block text-[11px] text-slate-300">
                           <span className="flex justify-between">

@@ -55,6 +55,27 @@ test.describe("looking through a camera", () => {
     await expect.poll(shown).toBe(false);
   });
 
+  test("planning at night still shows the place by day (Afternoon); Now shows it as it is now", async ({ page }) => {
+    // 1 am at the site, in June
+    await page.clock.setFixedTime(new Date("2026-06-15T06:00:00Z"));
+    await page.reload();
+    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+    await placeWithKey(page, "c", 0.5, 0.5);
+    const sunButton = page.getByTitle("Sun and shadows: pick the date and time");
+    await expect(sunButton).toHaveText(/Afternoon/);
+    await expect(sunButton).not.toHaveText(/night/);
+    await page.keyboard.press("Enter");
+    const shown = () => page.evaluate(() => (window as any).__scpView.photoSkyShown());
+    await expect.poll(shown, { timeout: 15_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+    await sunButton.click();
+    await page.getByTestId("sun-panel").getByRole("button", { name: "Now" }).click();
+    await expect(sunButton).toHaveText(/Now.*night/);
+    await sunButton.click();
+    await page.keyboard.press("Enter");
+    await expect.poll(shown).toBe(false);
+  });
+
   test("the picture fills the window; Settings (S) brings the lens panel beside it", async ({ page }) => {
     await placeWithKey(page, "c", 0.5, 0.5);
     await expect(page.getByRole("complementary", { name: "Steps panel" })).toBeVisible();

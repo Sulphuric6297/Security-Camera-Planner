@@ -250,6 +250,79 @@ preview:
 - Possible next step: OpenStreetMap roads, sidewalks and parking areas (with their surface tags)
   as extra hints where the photo is unclear.
 
+## Round 2: research and design after the GlideLine port
+
+The owner's guiding principle: **the app is for seeing what each camera will look at, in a realistic
+recreation of the place. Intuitive design is key and ease of use is important.** The GlideLine
+port (`docs/GLIDELINE-PORT.md`) made the place realistic (real trees, photographed ground, sky,
+siding and roofing, fences, hedges, pools, grass). This round makes the app around it easy.
+
+### What the research says
+
+- **The closest competitor is a browser 3D planner aimed at installers** (CCTVplanner): a 3D
+  view in the browser, a walk-through of each camera's point of view, and a sun and shadow study.
+  Hedges and walls block as solid volumes, trees block by canopy height, and terrain is modelled.
+  DORI uses the EN 62676-4 pixel densities (25 / 62.5 / 125 / 250 px/m). The desktop tools
+  (JVSG) simulate night, fog and low light. None is aimed at homeowners: this app's place is the
+  same realism with a homeowner's ease.
+  Sources: [cctvplanner.io/features](https://cctvplanner.io/features),
+  [CCTVplanner vs JVSG](https://cctvplanner.io/compare/cctvplanner-vs-jvsg),
+  [JVSG camera placement tool](https://www.jvsg.com/camera-placement-tool/).
+- **Homeowners' commonest mistakes** (security and camera-maker guides): skipping planning,
+  covering only the front door and forgetting side gates and back doors, cameras too high or
+  tilted too far down (top-of-head shots that defeat face recognition: a doorbell at about
+  48 in, wall cameras 8 to 10 ft, a 15 to 30° tilt), facing the sun (glare and silhouettes), not
+  checking night vision, and not testing the view before mounting.
+  Sources: [SafeWise](https://www.safewise.com/blog/the-right-and-wrong-place-to-put-your-outdoor-security-camera/),
+  [Tom's Guide](https://www.tomsguide.com/home/home-security/your-security-cameras-are-in-the-wrong-spots-heres-how-to-fix-it),
+  [eufy](https://www.eufy.com/au/blogs/security-camera/security-camera-mistakes-avoid),
+  [Reolink on mounting height](https://reolink.com/blog/how-high-should-you-mount-a-security-camera/),
+  [Arlo](https://blog.arlo.com/best-security-setups/security-camera-installation-what-not-to-do/).
+- **Progressive disclosure:** no more than two levels, and one interface for beginners and experts
+  alike. A separate "simple mode" makes people relearn the tool when they move on.
+  Sources: [NN/g](https://www.nngroup.com/articles/progressive-disclosure/),
+  [scaffolded 3D interfaces study](https://arxiv.org/pdf/2505.12101v1.pdf).
+- **Map apps on phones:** the map is the screen. Details go in a non-modal bottom sheet the map
+  can still be used behind, with a sliver of map kept above it when it's full. Back closes it.
+  Fingers need bigger targets than pins usually get.
+  Sources: [NN/g bottom sheets](https://www.nngroup.com/articles/bottom-sheet/),
+  [Google Maps sheet redesign](https://9to5google.com/2025/03/07/google-maps-iphone-sheet-redesign/),
+  [NN/g mobile maps](https://www.nngroup.com/articles/mobile-maps-locations/). GlideLine's phone
+  layout follows the same research (its `docs/RESEARCH.md`, "Phones and tablets").
+
+### Audit (what gets in the way now)
+
+| Problem | Why it matters |
+| --- | --- |
+| The sun follows the real clock: planning in the evening shows a dark, murky site, and every camera picture is a night picture | Hides the realism the app is for. The default should be a clear day; night is a deliberate check |
+| Map display controls scattered at the bottom left (time of day, ground texture, terrain overlay, photo on roofs, coverage legend) | Clutter next to the tool bar; no one place to find "how the map looks" |
+| Fences, hedges and pools aren't in the Buildings step's list (only the tool bar has them) | The step is where people look for "what blocks views" |
+| No warning when a camera is mounted too high or tilted too steeply for faces, or faces the low sun | The commonest real mistakes; the app knows the numbers |
+| A selected camera's picture is a small floating thumbnail | The picture is the point of the app |
+| No phone layout | Planning happens standing in the yard, phone in hand |
+
+### The design, step by step
+
+1. **Daylight by default.** The scene is lit for a clear afternoon at the site unless a time is
+   picked; "Now" stays one click away and Night is its own check.
+2. **What blocks views, in one place.** The Buildings step lists everything that stands in a
+   camera's way: buildings, trees, vehicles, fences and walls, hedges, pools and paving.
+3. **Mounting advice in the camera's verdict.** Too high or too steep for faces (with the fix:
+   "lower it to 8–10 ft" or "tilt it up"), a doorbell at the wrong height, a camera facing the low
+   sun at the time picked. One line each, next to the coverage verdict, with a one-click fix where
+   there is one.
+4. **One "Map" menu for how the map looks.** Time of day and sun, ground texture, terrain
+   shading, photo on roofs and the coverage key in one popover by the view buttons; the bottom of
+   the map keeps only the tools.
+5. **The camera's picture first.** A selected camera's live picture docked at the top of its
+   panel, large, with Look through beside it (the floating window stays for side-by-side work).
+6. **Phones and tablets.** The map is the screen; steps in a bar at the bottom; the step's panel
+   and the selection in a bottom sheet (peek, half, full) that never hides the whole map; tools in a
+   labelled row; long-press for the right-click menu; 44 px targets (GlideLine's
+   `components/mobile/` as the model).
+7. **Picking several things and finding things.** Shift+drag picks everything in a box; Ctrl+K
+   finds a camera, a spot or a building by name.
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.
