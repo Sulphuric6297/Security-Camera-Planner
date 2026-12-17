@@ -97,6 +97,11 @@ test.describe("paving in the app", () => {
     expect(pv.pathWidth).toBeCloseTo(12, 1);
     // It is drawn in the 3D scene
     expect(await page.evaluate(() => !!(window as any).__scpThree().scene.getObjectByName("paving"))).toBe(true);
+    // With the photographed asphalt up close (no photo needed: the scans load for it)
+    await expect.poll(() => page.evaluate(() => {
+      const m = (window as any).__scpThree().scene.getObjectByName("paving")?.material;
+      return `${m?.customProgramCacheKey?.() ?? ""}|${!!(window as any).__scpView.ground.detail.detailMap.value}`;
+    })).toMatch(/^dg-surface-scan.*\|true$/);
     await page.keyboard.press("Escape");
     await page.evaluate(id => (window as any).__scpSelect(id), pv.id);
     await page.keyboard.press("f"); // zoom to it

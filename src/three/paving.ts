@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
+import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
 
 type P = { x: number; y: number };
 
@@ -12,6 +13,8 @@ export const PAVING_LIFT = 0.06;
 
 /** How many feet one copy of each surface's texture covers. */
 const TILE_FT: Record<PavingSurface, number> = { asphalt: 8, concrete: 5, gravel: 4, pavers: 2 };
+/** The scan each surface takes (see three/groundDetail's LAYERS); pavers have none. */
+const SCAN_LAYER: Partial<Record<PavingSurface, number>> = { concrete: layerOf("concrete"), asphalt: layerOf("asphalt"), gravel: layerOf("gravel") };
 const BASE_COLOR: Record<PavingSurface, string> = { asphalt: "#3c3f42", concrete: "#bdb8ae", gravel: "#a59d8c", pavers: "#a8775a" };
 
 /** The part of a polygon inside an axis-aligned box (Sutherland-Hodgman, one side at a time). */
@@ -105,7 +108,7 @@ const surfaceTexture = (surface: PavingSurface) => {
  * The paving as a mesh in plan/world coordinates (place it at the origin): its outline cut along
  * the terrain grid (`grid`, the size of a terrain cell) with every corner at the ground's height.
  */
-export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1) => {
+export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms) => {
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);
@@ -136,7 +139,10 @@ export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) 
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
-  const map = surfaceTexture(item.surface);
+  // Concrete, asphalt and gravel: the photographed scans up close (three/groundDetail), on the
+  // surface's own color; pavers keep their drawn bricks and joints
+  const scan = detail ? SCAN_LAYER[item.surface] : undefined;
+  const map = scan === undefined ? surfaceTexture(item.surface) : null;
   const mat = new THREE.MeshStandardMaterial({
     color: map ? 0xffffff : BASE_COLOR[item.surface],
     map,
@@ -146,6 +152,7 @@ export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) 
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -4
   });
+  if (scan !== undefined && detail) addSurfaceDetail(mat, detail, scan, 1, false, 0, 0, 0.3);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "paving";
   mesh.receiveShadow = true;

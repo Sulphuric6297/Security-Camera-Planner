@@ -1195,7 +1195,7 @@ export class SiteView {
         const car = item as ParkingItem;
         return createVehicleModel(car.color, resolveVehicleType(car) ?? "sedan", car.height) ?? create3dCar(car);
       }
-      case "paving": return createPaving(item as PavingItem, (x, y) => this.h(x, y), doc.gridSize, doc.unitsPerFoot);
+      case "paving": return createPaving(item as PavingItem, (x, y) => this.h(x, y), doc.gridSize, doc.unitsPerFoot, this.ground.detail);
       case "camera": return createCameraModel((item as CameraItem).color, doc.unitsPerFoot);
       case "image": {
         const img = item as ImageItem;

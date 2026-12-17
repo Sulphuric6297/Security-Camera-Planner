@@ -462,3 +462,41 @@ test("vehicles", async ({ page }) => {
   await page.waitForTimeout(800);
   await shot(page, "62-vehicles-2d");
 });
+
+test("ground and sky", async ({ page }) => {
+  await importSite(page);
+  await page.keyboard.press("Escape");
+  // Early afternoon (the browser runs on UTC: 18:00 is about 1 pm at the site), so the ground,
+  // sky and trees are seen in daylight
+  await page.getByTitle("Sun and shadows: pick the date and time").click();
+  await page.getByLabel("Time of day").fill("1080");
+  await page.getByTitle("Sun and shadows: pick the date and time").click();
+  const [house] = (await itemsOfType(page, "building")).filter((b: any) => b.mine);
+  const box = await page.evaluate(id => (window as any).__scpView.screenBox(id), house.id);
+  const plan = (await page.getByTestId("plan").boundingBox())!;
+  await page.keyboard.press("c");
+  await page.mouse.click(box.x + plan.x + box.width / 2, box.y + plan.y + box.height + 3);
+  await page.keyboard.press("Escape");
+  const [cam] = await itemsOfType(page, "camera");
+  // In front of the camera: a concrete driveway, a gravel path and a few trees on the lawn
+  await page.evaluate(cam => {
+    const s = (window as any).__scpProject();
+    const upf = s.planGeoRef?.unitsPerFoot ?? 1;
+    const a = (cam.rotation * Math.PI) / 180, fx = Math.cos(a), fy = Math.sin(a);
+    const at = (fwd: number, side: number) => ({ x: cam.x + (fx * fwd - fy * side) * upf, y: cam.y + (fy * fwd + fx * side) * upf });
+    const pave = (id: string, surface: string, fwd: number, side: number, w: number, l: number) => {
+      const c = at(fwd, side);
+      return { id, type: "paving", kind: "driveway", surface, label: id, x: c.x, y: c.y, rotation: cam.rotation, width: l * upf, height: w * upf, points: [{ x: -l / 2 * upf, y: -w / 2 * upf }, { x: l / 2 * upf, y: -w / 2 * upf }, { x: l / 2 * upf, y: w / 2 * upf }, { x: -l / 2 * upf, y: w / 2 * upf }] };
+    };
+    const tree = (id: string, fwd: number, side: number, treeType: string, height: number) => ({ id, type: "tree", ...at(fwd, side), rotation: 0, radius: 9 * upf, height: height * upf, color: "#4a7a3a", treeType });
+    s.setField("items", (prev: any[]) => [...prev, pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
+  }, cam);
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  await page.getByRole("button", { name: "Look through this camera" }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, "70-ground-sky-pov");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("3");
+  await page.waitForTimeout(800);
+  await shot(page, "71-ground-sky-3d");
+});

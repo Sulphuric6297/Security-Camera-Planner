@@ -156,11 +156,14 @@ test.describe("ground texture in the map", () => {
       const c = d.coverMap.value;
       let grass = 0;
       if (c) for (let i = 0; i < c.image.width * c.image.height; i++) if (c.image.data[i * 4] > 127) grass++;
-      return { on: d.groundDetail.value, cover: !!c, pattern: !!d.detailMap.value, grassShare: c ? grass / (c.image.width * c.image.height) : 0 };
+      return { on: d.groundDetail.value, cover: !!c, pattern: !!d.detailMap.value, layers: d.detailMap.value?.image?.depth ?? 0, bumps: !!d.detailNormal.value, grassShare: c ? grass / (c.image.width * c.image.height) : 0 };
     });
     await expect.poll(async () => (await state()).on, { timeout: 30_000 }).toBe(1);
     const s = await state();
     expect(s.cover && s.pattern).toBe(true);
+    // Photographed scans (grass, concrete, asphalt, dirt and the rest), with their bumps for the light
+    expect(s.layers).toBe(13);
+    expect(s.bumps).toBe(true);
     // The stub photo is a lawn with a few roofs on it
     expect(s.grassShare).toBeGreaterThan(0.6);
     const toggle = page.getByLabel("Ground texture");

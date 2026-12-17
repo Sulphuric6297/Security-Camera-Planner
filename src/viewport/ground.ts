@@ -6,7 +6,7 @@ import { heightAt } from "../lib/planGeom";
 import { elevationColor } from "../lib/terrain";
 import { disposeObjectDeep } from "../three/dispose";
 import { GROUND_MATERIALS, PAINT_CELL_FT } from "../lib/groundPaint";
-import { addGroundDetail, coverTexture, groundDetailTexture, groundDetailUniforms } from "../three/groundDetail";
+import { addGroundDetail, coverTexture, groundDetailUniforms, groundScans } from "../three/groundDetail";
 import type { ViewDoc } from "./types";
 
 const noRaycast = (o: THREE.Object3D) => { o.raycast = () => {}; return o; };
@@ -23,8 +23,13 @@ export class Ground {
   private key = "";
   private heightsRef: Record<string, number> | null = null;
   private overlayKey = "";
-  /** Real-scale grass, concrete, asphalt and soil texture over the photo, and painted ground (see three/groundDetail). */
-  readonly detail = groundDetailUniforms();
+  /** Real-scale grass, concrete, asphalt and soil over the photo (photographed scans, see
+   * three/groundDetail), and painted ground. What each spot is made of comes from the photo's
+   * cover mask, never from the ground's own color. */
+  readonly detail = Object.assign(groundDetailUniforms(), { coverFromColor: { value: 0 } });
+  /** The same for the bare terrain under the photo: the photo's cover isn't on it (only painted
+   * ground), so it isn't worked out twice where the photo lies over it. */
+  private terrainDetail = { ...this.detail, coverOn: { value: 0 } };
   private photoFt = 0;
   private wantDetail = true;
   private close = true;
@@ -47,6 +52,7 @@ export class Ground {
     const key = JSON.stringify([doc.canvas, doc.gridSize, bg.rect, bg.opacity, !!bg.url, doc.showGrid]);
     let changed = false;
     this.photoFt = bg.rect.width / (doc.unitsPerFoot || 1);
+    this.detail.coverRect.value.set(bg.rect.x, bg.rect.y, bg.rect.width, bg.rect.height);
     this.detail.groundFeet.value = 1 / (doc.unitsPerFoot || 1);
     if (this.wantDetail !== doc.groundDetail) {
       this.wantDetail = doc.groundDetail;
@@ -54,6 +60,8 @@ export class Ground {
       changed = true;
     }
     if (this.updatePaint(doc)) changed = true;
+    // (driveways and walkways take the scans too, photo or not)
+    if (!this.detail.detailMap.value && doc.items.some(i => i.type === "paving")) this.loadDetail();
     if (key !== this.key || !this.terrain) {
       this.key = key;
       this.rebuild(doc);
@@ -110,6 +118,7 @@ export class Ground {
   private setCover(cover: THREE.DataTexture | null) {
     this.detail.coverMap.value?.dispose();
     this.detail.coverMap.value = cover;
+    this.detail.coverOn.value = cover ? 1 : 0;
     if (cover) this.loadDetail();
   }
 
@@ -122,12 +131,13 @@ export class Ground {
     this.detail.groundDetail.value = close && this.wantDetail && this.detail.detailMap.value ? 1 : 0;
   }
 
-  /** The texture patterns, once there is a photo's cover or painted ground to use them. */
+  /** The photographed scans, once there is a photo's cover or painted ground to use them. */
   private loadDetail() {
     if (this.detail.detailMap.value) return;
-    void groundDetailTexture().then(tex => {
-      if (!tex || this.detail.detailMap.value) return;
-      this.detail.detailMap.value = tex;
+    void groundScans().then(scans => {
+      if (!scans || this.detail.detailMap.value) return;
+      this.detail.detailMap.value = scans.color;
+      this.detail.detailNormal.value = scans.normal;
       this.detailActive(this.close);
       this.onChanged();
     });
@@ -254,7 +264,7 @@ export class Ground {
       this.draped(doc, 0, 0, width, height, 0),
       new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.97, metalness: 0 })
     );
-    addGroundDetail(terrain.material as THREE.Material, this.detail);
+    addGroundDetail(terrain.material as THREE.Material, this.terrainDetail);
     terrain.name = "terrain-mesh";
     terrain.receiveShadow = true;
     this.terrain = terrain;
