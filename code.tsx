@@ -48,6 +48,7 @@ import { useProjectField, projectRef } from "./src/state/project";
 import type { Arrived } from "./src/components/SitePickerMap";
 import { SiteReady } from "./src/components/SiteReady";
 import { MoveHere } from "./src/components/MoveHere";
+import { Tour } from "./src/components/Tour";
 import { SiteImportDialog, type ImportProgress, type ImportRow, type ImportRowId } from "./src/components/SiteImportDialog";
 import { CameraSetupPanel } from "./src/components/CameraSetupPanel";
 import { AppHeader, STEPS, WorkflowStepId } from "./src/components/AppHeader";
@@ -241,6 +242,7 @@ export default function SecurityPlanner() {
   // it at one of three heights (docs/REDESIGN.md, round 2)
   const narrow = useNarrow();
   const [crashNow, setCrashNow] = useState(false);
+  const [showTour, setShowTour] = useState(false);
   // (a touch screen: no Esc or Enter to end a tool, so a Done bar shows while one is in use)
   const coarsePointer = useMemo(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches, []);
   if (crashNow) throw new Error("A test of the error screen");
@@ -5326,8 +5328,10 @@ export default function SecurityPlanner() {
         onAddOverlay={() => elementImageInputRef.current?.click()}
         onAddViewToReport={() => (viewMode === "iso3d" ? add3dToExportList() : addPlanToExportList())}
         onShortcuts={() => setShowShortcuts(true)}
+        onTour={() => setShowTour(true)}
       />
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {showTour && <Tour onClose={() => setShowTour(false)} />}
 
       {demAlignMode && demPreview && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 px-3 py-2 rounded-full border border-white/10 bg-zinc-900/90 shadow-xl backdrop-blur">
@@ -6120,7 +6124,7 @@ export default function SecurityPlanner() {
                     <h2 className="text-[19px] font-bold text-slate-50">Start your camera plan</h2>
                     <p className="text-[13.5px] text-slate-400 mt-1">Bring in your property, place cameras, and see exactly what each one will see.</p>
                   </div>
-                  <button onClick={openElevationDialog} className="w-full h-12 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[15px] font-bold text-zinc-950 inline-flex items-center justify-center gap-2">
+                  <button onClick={openElevationDialog} data-testid="start-find" className="w-full h-12 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[15px] font-bold text-zinc-950 inline-flex items-center justify-center gap-2">
                     <Home className="w-[18px] h-[18px]" /> Find my property
                   </button>
                   <button onClick={() => setMode("add-camera")} className="w-full h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-sm font-semibold text-slate-100">
@@ -6129,8 +6133,8 @@ export default function SecurityPlanner() {
                   <button onClick={() => fileInputRef.current?.click()} className="w-full h-10 rounded-full text-[13px] font-semibold text-slate-300 hover:text-white hover:bg-white/[0.06]">
                     Upload a map or floor plan
                   </button>
-                  <button onClick={() => setShowShortcuts(true)} className="text-[13px] font-semibold text-emerald-300 hover:text-emerald-200 mt-0.5">
-                    New here? See how it works
+                  <button onClick={() => setShowTour(true)} className="text-[13px] font-semibold text-emerald-300 hover:text-emerald-200 mt-0.5">
+                    New here? Show me around
                   </button>
                 </div>
               </div>

@@ -55,6 +55,8 @@ type Props = {
   onAddOverlay: () => void;
   onAddViewToReport: () => void;
   onShortcuts: () => void;
+  /** A walk round the screen for someone new. */
+  onTour?: () => void;
   /** Go to a camera, a spot, a building or a step by name. */
   onGoTo: () => void;
   sidebarOpen: boolean;
@@ -292,7 +294,8 @@ export function AppHeader(props: Props) {
                 { icon: Upload, label: "Use my own map image…", action: props.onUploadBaseMap },
                 { icon: ImageIcon, label: "Add image overlay…", action: props.onAddOverlay },
                 { icon: MapIcon, label: "Add this view to report", action: props.onAddViewToReport },
-                { icon: Keyboard, label: "Keyboard shortcuts (?)", action: props.onShortcuts }
+                { icon: Keyboard, label: "Keyboard shortcuts (?)", action: props.onShortcuts },
+                ...(props.onTour ? [{ icon: CircleHelp, label: "Show me around", action: props.onTour }] : [])
               ].map(item => (
                 <button key={item.label} className={menuItem} onClick={() => { setMenuOpen(false); item.action(); }}>
                   <item.icon className="w-4 h-4 text-slate-400" />

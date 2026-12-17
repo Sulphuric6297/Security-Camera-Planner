@@ -137,7 +137,7 @@ Editing and the interface:
 - [ ] An on-site view by GPS and compass: look through the planned camera with the phone (`OnSite.tsx`)
 - [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`) — built, in PR #3
 - [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
-- [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`)
+- [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`) — the tour built (from the start card and the More menu), in PR #3; the step panel is this app's getting-started checklist
 - [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`)
 - [ ] One fast tooltip system (`tooltips.ts`)
 - [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
