@@ -74,6 +74,8 @@ import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
+import { fetchOsmFeatures, type OsmFeature } from "./src/lib/geo/osm";
+import { osmItems } from "./src/lib/osmItems";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
 import { PlaceSuggestion, fetchPlaceSuggestions, resolveSiteLocation } from "./src/lib/geo/geocode";
@@ -113,7 +115,7 @@ const ROOFING_CHOICES: { id: RoofingKind; label: string }[] = [
 import { variantOf } from "./src/three/treeKit";
 import { buildingWallSegments, buildingWorldPoints, cameraPlanPosition, cameraUnderRoof, heightAt, mountCandidates, nearestWall, roofObstacles, buildingLocalPoints, toBuildingLocal } from "./src/lib/planGeom";
 import { cableRuns, cableSummary } from "./src/lib/cabling";
-import { BaseItem, BuildingItem, CameraItem, CanvasItem, DemAlignTool, DemData, HistoryState, ImageItem, LabelItem, Opening, OpeningKind, OpenPart, OpenPartKind, ParkingItem, PavingItem, PavingKind, PavingSurface, TargetItem, TerrainTool, ToolMode, TreeItem, ViewMode } from "./src/types";
+import { BaseItem, BuildingItem, CameraItem, CanvasItem, DemAlignTool, DemData, HistoryState, ImageItem, LabelItem, Opening, OpeningKind, OpenPart, OpenPartKind, ParkingItem, PavingItem, PavingKind, PavingSurface, PoleItem, TargetItem, TerrainTool, ToolMode, TreeItem, ViewMode } from "./src/types";
 
 export default function SecurityPlanner() {
   // --- State ---
@@ -162,6 +164,8 @@ export default function SecurityPlanner() {
   const [importTreesCars, setImportTreesCars] = useState(true);
   // Parked cars from the photo: experimental (many false finds around homes), off unless turned on.
   const [importCars, setImportCars] = useState(false);
+  // Roads, driveways, sidewalks, parking, water, fences, hedges and mapped trees from OpenStreetMap
+  const [importOsm, setImportOsm] = useState(true);
   const [buildingCandidates, setBuildingCandidates] = useState<BuildingCandidate[]>([]);
   const [buildingScan, setBuildingScan] = useState<{ state: "idle" | "loading" | "done" | "error"; message: string }>({ state: "idle", message: "" });
   // Lining the found footprints up with the photo: automatic, with manual nudges as a fallback.
@@ -1124,6 +1128,9 @@ export default function SecurityPlanner() {
         height: box.height,
         wallHeight: Math.max(8, Math.round(b.heightFt * unitsPerFoot)),
         label: b.label,
+        // (the roof's shape and open sides, where they're mapped)
+        ...(b.roof ? { roofType: b.roof } : {}),
+        ...(b.open ? { openSides: true } : {}),
         color: COLORS.building[0],
         points: world.map(p => ({ x: p.x - cx, y: p.y - cy }))
       });
@@ -1163,7 +1170,8 @@ export default function SecurityPlanner() {
       { id: "ground", label: "Ground", state: "waiting" },
       ...(importBuildings ? [{ id: "buildings" as const, label: "Buildings", state: "waiting" as const }] : []),
       ...(importTreesCars ? [{ id: "trees" as const, label: "Trees", state: "waiting" as const }] : []),
-      ...(importCars && imagery === "satellite" ? [{ id: "cars" as const, label: "Parked cars", state: "waiting" as const, source: "from the photo" }] : [])
+      ...(importCars && imagery === "satellite" ? [{ id: "cars" as const, label: "Parked cars", state: "waiting" as const, source: "from the photo" }] : []),
+      ...(importOsm ? [{ id: "osm" as const, label: "Roads, paths and more", state: "waiting" as const, source: "OpenStreetMap" }] : [])
     ];
     const started = Date.now();
     let saying = "Starting…";
@@ -1231,6 +1239,15 @@ export default function SecurityPlanner() {
 
       const unitsPerFoot = area.width / realWidthFt;
       const geoBounds = getGeoBounds(location, realWidthFt, realHeightFt);
+      // What's mapped around the home comes down meanwhile (null: the map servers didn't answer)
+      if (importOsm) row("osm", { state: "coming" });
+      const osmJob: Promise<OsmFeature[] | null> = importOsm ? fetchOsmFeatures(geoBounds).catch(err => { console.warn("OpenStreetMap features failed", err); return null; }) : Promise.resolve([]);
+      void osmJob.then(features => {
+        if (!features?.length) return;
+        // (drawn on the map as they land: water and lots as areas, the rest as lines)
+        const color = (f: OsmFeature) => f.kind === "road" ? "#9ca3af" : f.kind === "driveway" ? "#6b7280" : f.kind === "path" ? "#e7d8b5" : f.kind === "fence" ? (f.style === "hedge" ? "#3f6b35" : "#a16207") : f.kind === "water" || f.kind === "pool" || f.kind === "stream" ? "#38bdf8" : f.kind === "parking" ? "#6b7280" : "#166534";
+        setImportArrived(a => ({ bounds: a?.bounds ?? geoBounds, photo: a?.photo, trees: a?.trees ?? [], shapes: features.filter(f => f.geom !== "point").map(f => ({ points: (f as { points: { lat: number; lon: number }[] }).points, area: f.geom === "area", color: color(f), weight: f.kind === "road" ? 6 : f.kind === "fence" ? 2 : 3 })) }));
+      });
       setPlanGeoRef({ bounds: geoBounds, area, unitsPerFoot });
       // (a site no survey covers, or one that can't be read: the photo's trees, as before)
       let lidarShown = false;
@@ -1348,7 +1365,7 @@ export default function SecurityPlanner() {
               const match = oldImported.find(ob => !used.has(ob.id) && pointInPolygonXY({ x: ob.x, y: ob.y }, worldPoly));
               if (!match) return nb;
               used.add(match.id);
-              return { ...nb, id: match.id, wallHeight: match.wallHeight ?? nb.wallHeight, label: match.label || nb.label, color: match.color, mine: match.mine ?? nb.mine };
+              return { ...nb, id: match.id, wallHeight: match.wallHeight ?? nb.wallHeight, label: match.label || nb.label, color: match.color, mine: match.mine ?? nb.mine, roofType: match.roofType ?? nb.roofType };
             });
             const keptIds = new Set(merged.map(b => b.id));
             const rest = prev
@@ -1427,6 +1444,25 @@ export default function SecurityPlanner() {
           photoParts.length ? `${photoParts.join(" and ")} found on the photo` : ""
         ].filter(Boolean);
         if (parts.length) objectsText = ` Placed ${parts.join(" and ")}${photoParts.length ? "; remove any that are wrong" : ""}.`;
+      }
+
+      // Roads, driveways, sidewalks, parking, water, fences, hedges and mapped trees
+      if (importOsm) {
+        say("Bringing in roads, paths and more from OpenStreetMap…");
+        const features = await osmJob;
+        if (!features) row("osm", { state: "failed", source: "OpenStreetMap didn't answer" });
+        else {
+          const now = currentItemsRef.current;
+          const outlines = (now.filter(i => i.type === "building") as BuildingItem[]).map(b => buildingWorldPoints(b));
+          // (the trees that stand already: your own, the measured ones and the photo's, placed just now)
+          const standing = [...(now.filter(i => i.type === "tree" && !(i as TreeItem).importSource) as TreeItem[]), ...measuredTrees, ...(found?.trees ?? [])].map(t => ({ x: t.x, y: t.y }));
+          const { items: mapped, counts: c } = osmItems(features, { bounds: geoBounds, area, unitsPerFoot }, { trees: standing, buildings: outlines });
+          setItems(prev => [...prev.filter(i => !((i.type === "paving" || i.type === "tree" || i.type === "pole") && (i as PavingItem | TreeItem | PoleItem).importSource === "osm")), ...mapped]);
+          setTimeout(() => saveHistory(), 30);
+          const said = [c.roads && `${c.roads} road${c.roads === 1 ? "" : "s"}`, c.driveways && `${c.driveways} driveway${c.driveways === 1 ? "" : "s"}`, c.paths && `${c.paths} sidewalk${c.paths === 1 ? "" : "s"} or path${c.paths === 1 ? "" : "s"}`, c.parking && `${c.parking} parking lot${c.parking === 1 ? "" : "s"}`, c.water && `${c.water} water`, c.fences && `${c.fences} fence${c.fences === 1 ? "" : "s"} or hedge${c.fences === 1 ? "" : "s"}`, c.trees && `${c.trees} mapped tree${c.trees === 1 ? "" : "s"}`, c.lights && `${c.lights} street light${c.lights === 1 ? "" : "s"} or pole${c.lights === 1 ? "" : "s"}`].filter(Boolean) as string[];
+          row("osm", mapped.length ? { state: "done", value: mapped.length.toLocaleString(), source: said.join(", ") } : { state: "not-here", source: "nothing mapped here" });
+          if (said.length) objectsText += ` Brought in ${said.join(", ")} from OpenStreetMap.`;
+        }
       }
 
       const reliefFt = (result.max - result.min) * FEET_PER_METER;
@@ -4938,6 +4974,8 @@ export default function SecurityPlanner() {
           onCars={setImportCars}
           buildings={importBuildings}
           onBuildings={setImportBuildings}
+          osm={importOsm}
+          onOsm={setImportOsm}
           survey={surveyHere}
           exaggeration={elevationExaggeration}
           onExaggeration={setElevationExaggeration}
@@ -6277,6 +6315,7 @@ export default function SecurityPlanner() {
                 selectedItem.type === "image" ||
                 selectedItem.type === "target" ||
                 selectedItem.type === "recorder" ||
+                selectedItem.type === "pole" ||
                 selectedItem.type === "label") && (
                   <div className={`${panelSection} ${inspectorOrder("name")}`}>
                     <label className="text-xs font-semibold text-slate-400 uppercase">
@@ -6290,6 +6329,28 @@ export default function SecurityPlanner() {
                     />
                   </div>
                 )}
+
+              {selectedItem.type === "pole" && (() => {
+                const pole = selectedItem as PoleItem;
+                const unitsPerFoot = planGeoRef?.unitsPerFoot ?? 1;
+                const choice = (on: boolean) => `px-2 py-1.5 text-xs rounded transition-colors ${on ? "bg-blue-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`;
+                return (
+                  <div className={panelSection}>
+                    <label className="text-xs font-semibold text-slate-400 uppercase">What is it?</label>
+                    <div className="grid grid-cols-2 gap-1" role="group" aria-label="Pole kind">
+                      {(["light", "utility"] as const).map(k => (
+                        <button key={k} aria-pressed={pole.kind === k} className={choice(pole.kind === k)}
+                          onClick={() => updateItem(pole.id, { kind: k, height: (k === "light" ? 18 : 32) * unitsPerFoot, label: pole.label === (pole.kind === "light" ? "Street light" : "Utility pole") ? (k === "light" ? "Street light" : "Utility pole") : pole.label } as Partial<PoleItem>)}>
+                          {k === "light" ? "Street light" : "Utility pole"}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="text-xs font-semibold text-slate-400 uppercase flex justify-between mt-2"><span>Height</span><span>{Math.round(pole.height / unitsPerFoot)} ft</span></label>
+                    <input type="range" min={8} max={45} aria-label="Pole height in feet" value={Math.round(pole.height / unitsPerFoot)}
+                      onChange={e => updateItem(pole.id, { height: Number(e.target.value) * unitsPerFoot } as Partial<PoleItem>)} className="w-full accent-emerald-500" />
+                  </div>
+                );
+              })()}
 
               {selectedItem.type === "label" && (
                 <div className={panelSection}>
@@ -6383,7 +6444,7 @@ export default function SecurityPlanner() {
                         ))}
                       </div>
                     </div>
-{pv.kind !== "pool" && (
+{pv.kind !== "pool" && pv.kind !== "water" && (
                     <div className="space-y-2">
                       <label className="text-xs font-semibold text-slate-400 uppercase">Surface</label>
                       <div className="grid grid-cols-2 gap-1" role="group" aria-label="Surface">

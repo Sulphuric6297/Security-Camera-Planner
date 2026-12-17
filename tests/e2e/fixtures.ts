@@ -6,7 +6,7 @@ import { readFileSync } from "fs";
 // Offline stubs for every external service the app uses, so tests are fast and deterministic.
 // ---------------------------------------------------------------------------------------------
 
-export const SITE = { lat: 39.78073, lon: -89.68103, label: "123 Main St, Springfield, IL, 00000" };
+export const SITE = { lat: 40.0, lon: -100.0, label: "123 Main St, Springfield, 00000" };
 
 const cors = { "access-control-allow-origin": "*" };
 const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json", ...cors }, body: JSON.stringify(body) });
@@ -273,6 +273,49 @@ export async function placeWithKey(page: Page, key: string, fx: number, fy: numb
  * sloping ground and a few trees of known height and crown), listed in the app's index of surveys
  * and served from where USGS keeps them on AWS. */
 export const LIDAR_SURVEY = "IL_TestCounty_2021";
+/** A made-up neighborhood mapped round the test site (meters east and north of it, roughly): the road
+ * out front with its sidewalk, the driveway up to the house, a board fence along the back, a hedge
+ * down the west side, a pond, a parking lot, a mapped tree, a little wood and a street light. */
+export const OSM_SCENE = {
+  roadLat: SITE.lat - 0.00033,
+  sidewalkLat: SITE.lat - 0.00026,
+  drivewayLon: SITE.lon + 0.00022,
+  fenceLat: SITE.lat + 0.00032,
+  hedgeLon: SITE.lon - 0.0006,
+  pond: { lat: SITE.lat + 0.0002, lon: SITE.lon + 0.0005, d: 0.00006 },
+  lot: { lat: SITE.lat + 0.0002, lon: SITE.lon - 0.0004, d: 0.00005 },
+  tree: { lat: SITE.lat + 0.0001, lon: SITE.lon - 0.0002 },
+  woods: { lat: SITE.lat - 0.00005, lon: SITE.lon + 0.00058, d: 0.0001 }
+};
+const osmScene = () => {
+  const S = OSM_SCENE, g = (pts: number[][]) => pts.map(([lat, lon]) => ({ lat, lon }));
+  const way = (tags: Record<string, string>, pts: number[][]) => ({ type: "way", tags, geometry: g(pts) });
+  return {
+    elements: [
+      way({ highway: "residential", lanes: "2", name: "Main Street" }, [[S.roadLat, SITE.lon - 0.0009], [S.roadLat, SITE.lon + 0.0009]]),
+      way({ highway: "footway", footway: "sidewalk" }, [[S.sidewalkLat, SITE.lon - 0.0009], [S.sidewalkLat, SITE.lon + 0.0009]]),
+      // (a crossing: drawn as part of the road, not brought in)
+      way({ highway: "footway", footway: "crossing" }, [[S.sidewalkLat, SITE.lon - 0.0003], [S.roadLat - 0.0001, SITE.lon - 0.0003]]),
+      way({ highway: "service", service: "driveway" }, [[S.roadLat, S.drivewayLon], [SITE.lat - 0.00012, S.drivewayLon]]),
+      way({ barrier: "fence", fence_type: "wood", height: "1.8" }, [[S.fenceLat, SITE.lon - 0.0005], [S.fenceLat, SITE.lon + 0.0001]]),
+      way({ barrier: "hedge" }, [[SITE.lat - 0.0002, S.hedgeLon], [SITE.lat + 0.0003, S.hedgeLon]]),
+      way({ natural: "water" }, square(S.pond.lat, S.pond.lon, S.pond.d)),
+      way({ amenity: "parking", surface: "asphalt" }, square(S.lot.lat, S.lot.lon, S.lot.d)),
+      way({ natural: "wood" }, square(S.woods.lat, S.woods.lon, S.woods.d)),
+      { type: "node", lat: S.tree.lat, lon: S.tree.lon, tags: { natural: "tree", height: "12", leaf_type: "broadleaved" } },
+      { type: "node", lat: S.roadLat + 0.00004, lon: SITE.lon - 0.0001, tags: { highway: "street_lamp" } }
+    ]
+  };
+};
+
+/** Serves the made-up neighborhood (OSM_SCENE) to the import's OpenStreetMap query. */
+export async function withOsm(page: Page) {
+  await page.route(/overpass/, route => {
+    if (!/highway/.test(decodeURIComponent(route.request().postData() ?? ""))) return route.fallback();
+    return route.fulfill(json(osmScene()));
+  });
+}
+
 export async function withLidar(page: Page) {
   const dir = new URL("../fixtures/lidar/", import.meta.url);
   const file = (name: string) => readFileSync(new URL(name, dir));

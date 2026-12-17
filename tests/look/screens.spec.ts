@@ -358,7 +358,7 @@ test("quick edit", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
   await shot(page, "43-apply-closed");
-  await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+  await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 40.0, lon: -100.0, label: "Springfield IL" }));
   await page.getByRole("button", { name: "Map settings" }).click();
   await page.waitForTimeout(300);
   await shot(page, "44-sun");

@@ -28,6 +28,7 @@ export const getItemTypeLabel = (type: CanvasItem["type"], plural = false) => {
   if (type === "target") return plural ? "Protected spots" : "Protected spot";
   if (type === "recorder") return plural ? "Recorders" : "Recorder";
   if (type === "paving") return plural ? "Driveways and paths" : "Driveway or path";
+  if (type === "pole") return plural ? "Lights and poles" : "Light or pole";
   return type;
 };
 

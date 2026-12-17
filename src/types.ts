@@ -196,7 +196,7 @@ export interface TreeItem extends BaseItem {
   width?: number;   // Canopy width multiplier (default 1)
   treeType?: 'deciduous' | 'conifer' | 'palm' | 'bush';  // Tree type
   color: string;
-  importSource?: "photo" | "lidar"; // Found on the imported aerial photo, or measured from the air (USGS LiDAR); replaced on re-import
+  importSource?: "photo" | "lidar" | "osm"; // Found on the imported aerial photo, measured from the air (USGS LiDAR), or mapped in OpenStreetMap; replaced on re-import
   /** Which of its kind's shapes it grows as (unset: picked from its id). */
   variant?: number;
   /** Its leaves' own color (unset: from `color`). */
@@ -244,7 +244,7 @@ export interface ImageItem extends BaseItem {
 
 
 
-export type PavingKind = "driveway" | "walkway" | "patio" | "pool" | "fence";
+export type PavingKind = "driveway" | "walkway" | "patio" | "pool" | "fence" | "road" | "parking" | "water";
 /** How a fence is built: posts and rails (see-through), solid boards (a privacy fence), chain link
  * (see-through), a stone/block wall, or a hedge (a row of bushes, as thick as a wall to a camera). */
 export type FenceStyle = "rail" | "boards" | "chain" | "wall" | "hedge";
@@ -272,6 +272,8 @@ export interface PavingItem extends BaseItem {
    * block cameras' views below their top; rails and chain link don't. */
   fenceStyle?: FenceStyle;
   fenceHeight?: number;
+  /** Mapped in OpenStreetMap and brought in by the import (replaced on re-import). */
+  importSource?: "osm";
 }
 
 /** A spot the user wants covered (a door, gate, driveway...) and how much detail they need there. */
@@ -291,4 +293,15 @@ export interface RecorderItem extends BaseItem {
   label: string;
 }
 
-export type CanvasItem = CameraItem | BuildingItem | TreeItem | ParkingItem | LabelItem | ImageItem | TargetItem | RecorderItem | PavingItem;
+/** A street light or a utility pole: what lights the street at night, and a pole a camera can go on. */
+export interface PoleItem extends BaseItem {
+  type: "pole";
+  kind: "light" | "utility";
+  label: string;
+  /** Plan units (feet times unitsPerFoot). */
+  height: number;
+  /** Mapped in OpenStreetMap and brought in by the import (replaced on re-import). */
+  importSource?: "osm";
+}
+
+export type CanvasItem = CameraItem | BuildingItem | TreeItem | ParkingItem | LabelItem | ImageItem | TargetItem | RecorderItem | PavingItem | PoleItem;

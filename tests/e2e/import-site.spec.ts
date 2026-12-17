@@ -1,6 +1,8 @@
-import { test as pure } from "@playwright/test";
-import { fetchOsmBuildings } from "../../src/lib/geo/buildings";
-import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, SITE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
+import { test as pure, expect as pureExpect } from "@playwright/test";
+import { fetchOsmBuildings, osmRoof } from "../../src/lib/geo/buildings";
+import { osmFeaturesFrom } from "../../src/lib/geo/osm";
+import { clipLine, osmItems } from "../../src/lib/osmItems";
+import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withOsm, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
   test("search, select area, review buildings, import imagery + elevation + buildings", async ({ page }) => {
@@ -206,7 +208,133 @@ test.describe("Import Site", () => {
   });
 });
 
+test.describe("What's mapped around the home (OpenStreetMap)", () => {
+  test("the import brings in the road, sidewalk, driveway, fence, hedge, pond, parking lot and mapped trees, once", async ({ page }) => {
+    test.setTimeout(180_000); // two full imports
+    await withOsm(page);
+    const summary = await importSite(page);
+    expect(summary).toMatch(/Brought in 1 road, 1 driveway, 1 sidewalk or path, 1 parking lot, 1 water, 2 fences or hedges, \d+ mapped trees, 1 street light or pole from OpenStreetMap\./);
+    const paving = (await itemsOfType(page, "paving")).filter(p => p.importSource === "osm");
+    const kind = (k: string) => paving.filter(p => p.kind === k);
+    const geo = await page.evaluate(() => (window as any).__scpProject().planGeoRef);
+    const u = geo.unitsPerFoot;
+    // The road: two lanes wide (about 26 ft), cut at the edge of the site
+    const [road] = kind("road");
+    expect(road.label).toBe("Main Street");
+    expect(road.pathWidth / u).toBeGreaterThan(24);
+    expect(road.pathWidth / u).toBeLessThan(28);
+    const ends = road.path.map((p: any) => road.x + p.x);
+    expect(Math.min(...ends)).toBeGreaterThanOrEqual(geo.area.x - 0.01);
+    expect(Math.max(...ends)).toBeLessThanOrEqual(geo.area.x + geo.area.width + 0.01);
+    // The sidewalk is concrete; the crossing wasn't brought in
+    const walks = kind("walkway");
+    expect(walks).toHaveLength(1);
+    expect(walks[0]).toMatchObject({ surface: "concrete", label: "Sidewalk" });
+    expect(kind("driveway")).toHaveLength(1);
+    // The board fence 6 ft tall, the hedge a hedge
+    const fences = kind("fence");
+    expect(fences.map(f => [f.fenceStyle, f.fenceHeight]).sort()).toEqual([["boards", 6], ["hedge", 5]]);
+    expect(kind("water")).toHaveLength(1);
+    expect(kind("parking")).toHaveLength(1);
+    // The mapped tree at its height (12 m), and the little wood filled with trees
+    const trees = (await itemsOfType(page, "tree")).filter(t => t.importSource === "osm");
+    expect(trees.some(t => Math.abs(t.height / u - 39.4) < 0.5)).toBe(true);
+    expect(trees.length).toBeGreaterThanOrEqual(4);
+    // The street light, 18 ft tall
+    const poles = await itemsOfType(page, "pole");
+    expect(poles.map(p => [p.kind, p.importSource, Math.round(p.height / u)])).toEqual([["light", "osm", 18]]);
+    // The checklist's row and the card said so; they're in the 3D scene
+    await page.getByRole("tab", { name: "3D" }).click();
+    await expect.poll(() => page.evaluate(() => { let n = 0; (window as any).__scpThree()?.scene.traverse((o: any) => { if (o.name === "pond-water" || o.name === "street-light") n++; }); return n; }), { timeout: 30_000 }).toBeGreaterThan(1);
+    // Again: replaced, not doubled
+    await page.getByRole("tab", { name: "2D" }).click();
+    await importSite(page);
+    const again = (await itemsOfType(page, "paving")).filter(p => p.importSource === "osm");
+    expect(again).toHaveLength(paving.length);
+    expect((await itemsOfType(page, "tree")).filter(t => t.importSource === "osm")).toHaveLength(trees.length);
+    expect(await itemsOfType(page, "pole")).toHaveLength(1);
+  });
+
+  test("its switch, its row while it comes in, and its line on the card", async ({ page }) => {
+    await withOsm(page);
+    await page.locator('nav[aria-label="Steps"] button').first().click();
+    await page.getByLabel("Search address").fill("123 Main St Fra");
+    await page.getByRole("button", { name: /123 Main St/ }).click();
+    await expect(page.getByTestId("bring-osm")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("bring-osm")).toContainText("OpenStreetMap");
+    await page.getByTestId("import-site").click();
+    await expect(page.getByTestId("import-row-osm")).toBeVisible();
+    await siteReady(page);
+    await expect(page.getByTestId("ready-osm")).toContainText(/\d+/);
+    await expect(page.getByTestId("ready-osm")).toContainText("road");
+  });
+
+  test("switched off, nothing mapped comes in", async ({ page }) => {
+    await withOsm(page);
+    await page.locator('nav[aria-label="Steps"] button').first().click();
+    await page.getByLabel("Search address").fill("123 Main St Fra");
+    await page.getByRole("button", { name: /123 Main St/ }).click();
+    await page.getByTestId("bring-osm").click();
+    await page.getByTestId("import-site").click();
+    await siteReady(page);
+    expect((await itemsOfType(page, "paving")).filter(p => p.importSource === "osm")).toHaveLength(0);
+  });
+});
+
+pure.describe("OpenStreetMap features (pure logic)", () => {
+  pure("what each mapped way becomes: sidewalks kept, crossings and parking aisles dropped, driveways, fence kinds", () => {
+    const way = (tags: Record<string, string>) => ({ type: "way", tags, geometry: [{ lat: 0, lon: 0 }, { lat: 0.001, lon: 0 }] });
+    const f = osmFeaturesFrom({ elements: [
+      way({ highway: "footway", footway: "sidewalk" }), way({ highway: "footway", footway: "crossing" }), way({ highway: "service", service: "parking_aisle" }),
+      way({ highway: "service", service: "driveway" }), way({ highway: "residential" }), way({ highway: "residential", lanes: "4" }),
+      way({ barrier: "fence", fence_type: "chain_link" }), way({ barrier: "fence", fence_type: "split_rail" }), way({ barrier: "retaining_wall" }), way({ barrier: "hedge" }),
+      way({ building: "house" }), { type: "node", lat: 0, lon: 0, tags: { highway: "street_lamp" } }, { type: "node", lat: 0, lon: 0, tags: { power: "pole" } }
+    ] });
+    pureExpect(f.map(x => x.kind)).toEqual(["path", "driveway", "road", "road", "fence", "fence", "fence", "fence", "light", "pole"]);
+    pureExpect((f[0] as any).surface).toBe("concrete");
+    pureExpect((f[2] as any).widthM).toBe(8);
+    pureExpect((f[3] as any).widthM).toBeCloseTo(14.8, 1);
+    pureExpect(f.slice(4, 8).map(x => (x as any).style)).toEqual(["chain", "rail", "wall", "hedge"]);
+  });
+
+  pure("lines are cut at the site's edge, in pieces where they leave and come back", () => {
+    const r = { x: 0, y: 0, width: 100, height: 100 };
+    pureExpect(clipLine([{ x: -50, y: 50 }, { x: 150, y: 50 }], r)).toEqual([[{ x: 0, y: 50 }, { x: 100, y: 50 }]]);
+    const zig = clipLine([{ x: 50, y: 50 }, { x: 50, y: 150 }, { x: 80, y: 150 }, { x: 80, y: 50 }], r);
+    pureExpect(zig).toHaveLength(2);
+    pureExpect(clipLine([{ x: 200, y: 0 }, { x: 300, y: 0 }], r)).toEqual([]);
+  });
+
+  pure("a mapped tree isn't put where a tree already stands, or on a roof", () => {
+    const site = { bounds: { north: 1, south: 0, west: 0, east: 1 }, area: { x: 0, y: 0, width: 100, height: 100 }, unitsPerFoot: 1 };
+    const tree = (lat: number, lon: number) => ({ geom: "point" as const, kind: "tree" as const, at: { lat, lon } });
+    const { items, counts } = osmItems([tree(0.5, 0.5), tree(0.2, 0.2), tree(0.8, 0.8)], site, { trees: [{ x: 52, y: 50 }], buildings: [[{ x: 70, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 30 }, { x: 70, y: 30 }]] });
+    // (0.5,0.5) is 2 ft from a standing tree; (0.8,0.8) is at x 80, y 20: on the roof
+    pureExpect(counts.trees).toBe(1);
+    pureExpect(items).toHaveLength(1);
+  });
+});
+
 pure.describe("building lookup (pure logic)", () => {
+  pure("a building's mapped roof shape, its walls under a mapped height, and a carport's open sides", async () => {
+    pureExpect([osmRoof("gabled"), osmRoof("hipped"), osmRoof("pyramidal"), osmRoof("skillion"), osmRoof(undefined), osmRoof("something")]).toEqual(["gable", "hip", "hip", "flat", undefined, undefined]);
+    const realFetch = globalThis.fetch;
+    const sq = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.0001 }, { lat: 0.0001, lon: 0.0001 }, { lat: 0.0001, lon: 0 }, { lat: 0, lon: 0 }];
+    globalThis.fetch = (async () => new Response(JSON.stringify({ elements: [
+      { type: "way", tags: { building: "house", height: "9", "roof:shape": "gabled" }, geometry: sq },
+      { type: "way", tags: { building: "carport" }, geometry: sq }
+    ] }))) as typeof fetch;
+    try {
+      const [house, carport] = await fetchOsmBuildings({ south: 0, west: 0, north: 0.001, east: 0.001 });
+      pureExpect(house.roof).toBe("gable");
+      // 9 m (29.5 ft) to the ridge, about a third of it roof: walls of about 21 ft
+      pureExpect(house.heightFt).toBe(21);
+      pureExpect(carport.open).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   pure("a stalled OpenStreetMap server is given up on, not waited for forever", async () => {
     const realFetch = globalThis.fetch;
     let calls = 0;
@@ -217,7 +345,7 @@ pure.describe("building lookup (pure logic)", () => {
     }) as typeof fetch;
     try {
       const started = Date.now();
-      await expect(fetchOsmBuildings({ south: 39.78, west: -89.68, north: 39.781, east: -89.679 }, 200)).rejects.toThrow();
+      await expect(fetchOsmBuildings({ south: 40.0, west: -100.0, north: 40.001, east: -99.999 }, 200)).rejects.toThrow();
       expect(Date.now() - started).toBeLessThan(2000);
       expect(calls).toBe(2); // tried the other server too
     } finally {

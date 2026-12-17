@@ -10,7 +10,7 @@ import { MAP_IMAGERY_SOURCES, MapImagerySource, PICKER_LAYERS, STATE_ORTHO_SOURC
 // Drag pans the map; draw a rectangle with the Draw tool or Shift+drag; then move/resize it with its handles.
 // Building candidates are drawn on top and toggled by clicking them. While the site comes in,
 // what has landed (the photo, then the trees) is drawn in the frame.
-export type Arrived = { bounds: GeoBounds; photo?: string; trees: { lat: number; lon: number; rM: number }[] };
+export type Arrived = { bounds: GeoBounds; photo?: string; trees: { lat: number; lon: number; rM: number }[]; shapes?: { points: { lat: number; lon: number }[]; area: boolean; color: string; weight: number }[] };
 
 /** The locate button's picture (a crosshair). */
 const LOCATE_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -182,6 +182,10 @@ export function SitePickerMap({
     if (!arrived) return;
     const b = arrived.bounds;
     if (arrived.photo) L.imageOverlay(arrived.photo, L.latLngBounds([b.south, b.west], [b.north, b.east]), { opacity: 1, className: "site-arrived-photo" }).addTo(group);
+    for (const sh of arrived.shapes ?? []) {
+      const ll = sh.points.map(p => [p.lat, p.lon] as [number, number]);
+      (sh.area ? L.polygon(ll, { color: sh.color, weight: 1.5, fillColor: sh.color, fillOpacity: 0.35, interactive: false }) : L.polyline(ll, { color: sh.color, weight: sh.weight, opacity: 0.9, interactive: false })).addTo(group);
+    }
     for (const t of arrived.trees) L.circle([t.lat, t.lon], { radius: t.rM, color: "#34d399", weight: 1.5, fillColor: "#065f46", fillOpacity: 0.45, interactive: false }).addTo(group);
   }, [arrived]);
 

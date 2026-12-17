@@ -150,9 +150,24 @@ const createPool = (item: PavingItem, groundAt: (x: number, y: number) => number
   return group;
 };
 
+/** A pond or a stream: GlideLine's water reflecting the sky, lying on the ground, no edge. */
+const createWater = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, upf: number) => {
+  const group = createPaving({ ...item, kind: "patio", surface: "concrete" }, groundAt, grid, upf);
+  group.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = waterMaterial("#2f7f99", "#8a8370", 0.1);
+    m.position.y += 0.02 * upf;
+    m.name = "pond-water";
+  });
+  group.userData.flat = true;
+  return group;
+};
+
 export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms): THREE.Group => {
   if (item.kind === "fence") return createFenceModel(item, groundAt, unitsPerFoot);
   if (item.kind === "pool") return createPool(item, groundAt, grid, unitsPerFoot, detail);
+  if (item.kind === "water") return createWater(item, groundAt, grid, unitsPerFoot);
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);

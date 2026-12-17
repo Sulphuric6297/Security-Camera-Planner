@@ -6,7 +6,7 @@ import numpy as np
 import laspy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LAT, LON = 39.78073, -89.68103
+LAT, LON = 40.0, -100.0
 R = 6378137.0
 cx = R * math.radians(LON)
 cy = R * math.log(math.tan(math.pi / 4 + math.radians(LAT) / 2))

@@ -50,7 +50,7 @@ test.describe("report", () => {
   test("report: summary, checklist, schedule, parts, cameras; text is escaped", () => {
     const html = buildReportHtml({
       title: "Smith <home>",
-      site: { label: "123 Main St", lat: 39.78, lon: -89.68 },
+      site: { label: "123 Main St", lat: 40.0, lon: -100.0 },
       preparedAt: "today",
       planImage: "data:image/png;base64,AAA",
       pickedViews: [],

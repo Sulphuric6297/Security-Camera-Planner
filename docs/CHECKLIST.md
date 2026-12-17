@@ -60,18 +60,19 @@ of these comes in as the app's own items, at real size, draped on the ground, cl
 replaced (not doubled) on re-import, each with its switch in What comes in, its row on the
 checklist while it comes in, and its count on the card after.
 
-- [ ] Roads (asphalt, as wide as their lanes or their kind of road)
-- [ ] Driveways (`service=driveway`)
-- [ ] Sidewalks, footpaths, cycleways and steps as walkways (their surface)
-- [ ] Parking lots as paved areas
-- [ ] Ponds, lakes and rivers as water; streams as water along their line
-- [ ] Swimming pools mapped in OpenStreetMap as pools
-- [ ] Fences, walls and hedges, of their mapped kind and height
-- [ ] Single mapped trees and rows of trees (where no measured or photo tree stands)
-- [ ] Woods filled with trees where nothing measured them
-- [ ] Street lights and utility poles (what lights the scene at night; poles cameras can go on)
-- [ ] Buildings' mapped height, floors and roof shape used for their walls and roof
-- [ ] More items from the inventory below, as listed there
+- [ ] Roads (asphalt, as wide as their lanes or their kind of road) — built and tested, in PR #3
+- [ ] Driveways (`service=driveway`) — built and tested, in PR #3
+- [ ] Sidewalks, footpaths, cycleways and steps as walkways (their surface) — built and tested, in PR #3
+- [ ] Parking lots as paved areas — built and tested, in PR #3
+- [ ] Ponds, lakes and rivers as water; streams as water along their line — built and tested, in PR #3
+- [ ] Swimming pools mapped in OpenStreetMap as pools — built and tested, in PR #3
+- [ ] Fences, walls and hedges, of their mapped kind and height — built and tested, in PR #3
+- [ ] Single mapped trees and rows of trees (where no measured or photo tree stands) — built and tested, in PR #3
+- [ ] Woods filled with trees where nothing measured them — built and tested, in PR #3
+- [ ] Street lights and utility poles (what lights the scene at night; poles cameras can go on) — built and tested, in PR #3
+- [ ] Buildings' mapped height, floors and roof shape used for their walls and roof — built and tested, in PR #3
+- [ ] More items from the inventory below, as listed there (section C)
+- [ ] Cameras mounted on a pole (a street light or utility pole as a mount)
 
 ## B. The main screen redesigned (requests 1 "layout", 7, 10)
 

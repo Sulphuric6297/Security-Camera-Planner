@@ -49,7 +49,7 @@ export const planSvg = (input: PlanSvgInput) => {
     if (item.type !== "paving") return;
     const pv = item as PavingItem;
     const pts = buildingLocalPoints(pv as unknown as BuildingItem).map(p => `${f(p.x)},${f(p.y)}`).join(" ");
-    out.push(`<polygon transform="translate(${f(pv.x)} ${f(pv.y)}) rotate(${f(pv.rotation)})" points="${pts}" fill="${PAVING_FILL[pv.surface]}" fill-opacity="${bg?.url ? 0.8 : 1}" stroke="rgba(30,41,59,0.45)" stroke-width="${f(0.8 * ui)}"/>`);
+    out.push(`<polygon transform="translate(${f(pv.x)} ${f(pv.y)}) rotate(${f(pv.rotation)})" points="${pts}" fill="${pv.kind === "water" || pv.kind === "pool" ? "#3a8fb0" : PAVING_FILL[pv.surface]}" fill-opacity="${bg?.url ? 0.8 : 1}" stroke="rgba(30,41,59,0.45)" stroke-width="${f(0.8 * ui)}"/>`);
   });
 
   // Coverage first, so everything else sits on top of it.

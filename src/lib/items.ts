@@ -36,7 +36,7 @@ export const TREE_SIZES = {
 export type TreeSize = keyof typeof TREE_SIZES;
 export const DEFAULT_TREE = TREE_SIZES.medium;
 
-export type NewItemKind = "camera" | "building" | "tree" | "parking" | "label" | "target" | "recorder" | "paving";
+export type NewItemKind = "camera" | "building" | "tree" | "parking" | "label" | "target" | "recorder" | "paving" | "pole";
 
 /** Driveways, walkways and patios: their usual size (ft) and surface when first placed. */
 export const PAVING_KINDS: Record<PavingKind, { label: string; width: number; length: number; surface: PavingSurface }> = {
@@ -46,7 +46,12 @@ export const PAVING_KINDS: Record<PavingKind, { label: string; width: number; le
   // (a free shape like a patio: water inside, a concrete edge round it)
   pool: { label: "Pool", width: 16, length: 32, surface: "concrete" },
   // (a line: its width is only how thick it's drawn)
-  fence: { label: "Fence", width: 0.5, length: 40, surface: "concrete" }
+  fence: { label: "Fence", width: 0.5, length: 40, surface: "concrete" },
+  // (the street out front: a bendable strip like a driveway, two lanes wide)
+  road: { label: "Road", width: 26, length: 120, surface: "asphalt" },
+  // (free shapes: a parking lot, and a pond or a stream's water, which bends like a path)
+  parking: { label: "Parking lot", width: 40, length: 60, surface: "asphalt" },
+  water: { label: "Pond", width: 30, length: 40, surface: "concrete" }
 };
 /** Fences and walls: how each is built, its usual height (ft), and whether it blocks a camera's view. */
 export const FENCE_STYLES: Record<FenceStyle, { label: string; heightFt: number; solid: boolean }> = {
@@ -124,6 +129,7 @@ export const createItem = (
     vehicleType?: VehicleType;
     targetKind?: TargetKind;
     pavingKind?: PavingKind;
+    poleKind?: "light" | "utility";
   } = {}
 ): CanvasItem => {
   const u = opts.unitsPerFoot && opts.unitsPerFoot > 0 ? opts.unitsPerFoot : 1;
@@ -191,6 +197,10 @@ export const createItem = (
     }
     case "recorder":
       return { ...common, type: "recorder", label: "Recorder" } as CanvasItem;
+    case "pole": {
+      const kind = opts.poleKind ?? "light";
+      return { ...common, type: "pole", kind, label: kind === "light" ? "Street light" : "Utility pole", height: (kind === "light" ? 18 : 32) * u } as CanvasItem;
+    }
     case "paving": {
       const kind = opts.pavingKind ?? "driveway";
       const k = PAVING_KINDS[kind];
@@ -198,7 +208,7 @@ export const createItem = (
       // Driveways and walkways bend (a path down their middle); a patio is a free shape.
       const w = k.width * u, d = k.length * u;
       if (kind === "fence") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, fenceStyle: "boards", fenceHeight: FENCE_STYLES.boards.heightFt, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
-      if (kind !== "patio" && kind !== "pool") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
+      if (kind === "driveway" || kind === "walkway" || kind === "road") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
       return { ...common, type: "paving", kind, surface: k.surface, label: k.label, width: w, height: d, points: rectanglePoints(w, d) } as CanvasItem;
     }
   }

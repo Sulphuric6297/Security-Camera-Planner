@@ -2,14 +2,14 @@
 // in (each a switch, with where it comes from), then the map filling in as each part lands, with a
 // checklist of how each went. (The flow is GlideLine's, in this app's look.)
 import { useEffect, useState, type ReactNode } from "react";
-import { Car, Check, ChevronRight, Home, Image as ImageIcon, LoaderCircle, MapPin, Mountain, Pencil, Search, Trees, Warehouse, X } from "lucide-react";
+import { Car, Check, ChevronRight, Home, Route, Image as ImageIcon, LoaderCircle, MapPin, Mountain, Pencil, Search, Trees, Warehouse, X } from "lucide-react";
 import { SitePickerMap, type Arrived } from "./SitePickerMap";
 import type { BuildingCandidate } from "../lib/geo/buildings";
 import { SITE_MAX_WIDTH_FT, selectionFromBounds, type GeoBounds } from "../lib/geo/core";
 import type { PlaceSuggestion } from "../lib/geo/geocode";
 import type { MapImagerySource } from "../lib/geo/imagery";
 
-export type ImportRowId = "photo" | "ground" | "buildings" | "trees" | "cars";
+export type ImportRowId = "photo" | "ground" | "buildings" | "trees" | "cars" | "osm";
 export type ImportRow = { id: ImportRowId; label: string; state: "waiting" | "coming" | "done" | "not-here" | "failed"; source?: string; value?: string };
 /** The import under way: a row for each part, and what it's doing now. */
 export type ImportProgress = { rows: ImportRow[]; text: string; started: number; fraction: number };
@@ -65,6 +65,8 @@ export function SiteImportDialog(p: {
   onCars: (v: boolean) => void;
   buildings: boolean;
   onBuildings: (v: boolean) => void;
+  osm: boolean;
+  onOsm: (v: boolean) => void;
   /** The newest LiDAR survey over the frame (null: none; undefined: still looking). */
   survey: { year: number } | null | undefined;
   exaggeration: number;
@@ -234,6 +236,7 @@ export function SiteImportDialog(p: {
       <Pill testid="ground" icon={<Mountain size={15} />} label="Ground" on fixed />
       <Pill testid="buildings" icon={<Warehouse size={15} />} label="Buildings" value={p.buildings && p.candidates.length ? `${kept} of ${p.candidates.length}` : undefined} on={p.buildings} onChange={p.onBuildings} aria="3D buildings" />
       <Pill testid="trees" icon={<Trees size={15} />} label="Trees" value={p.trees ? treesValue : undefined} on={p.trees} onChange={p.onTrees} aria="Place trees (measured from the air, or from the photo)" />
+      <Pill testid="osm" icon={<Route size={15} />} label="Roads, paths and more" value="OpenStreetMap" on={p.osm} onChange={p.onOsm} aria="Roads, driveways, sidewalks, parking, water, fences and mapped trees (OpenStreetMap)" />
       <Pill testid="cars" icon={<Car size={15} />} label="Parked cars" value="experimental" on={p.cars} onChange={p.onCars} aria="Place parked cars from the photo (experimental)" />
     </div>
   );

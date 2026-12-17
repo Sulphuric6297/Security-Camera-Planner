@@ -45,9 +45,10 @@ import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/bui
 import { doorsOnWalls } from "../three/buildings";
 import { createCameraModel } from "../three/cameraModel";
 import { createPaving } from "../three/paving";
+import { createPoleModel } from "../three/poles";
 import { createVehicleModel, onVehicleModelsLoaded, vehicleModelsVersion } from "../three/vehicleModels";
 import { disposeObjectDeep } from "../three/dispose";
-import type { BuildingItem, CameraItem, CanvasItem, Opening, ImageItem, LabelItem, ParkingItem, PavingItem, RecorderItem, TargetItem, TreeItem } from "../types";
+import type { BuildingItem, CameraItem, CanvasItem, Opening, ImageItem, LabelItem, ParkingItem, PavingItem, PoleItem, RecorderItem, TargetItem, TreeItem } from "../types";
 import { Ground } from "./ground";
 import { buildCoverageFan, buildFrustumLines } from "./coverage";
 import type { P, ViewCallbacks, ViewDoc, ViewInfo, ViewTool } from "./types";
@@ -1440,6 +1441,7 @@ export class SiteView {
         return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
       }
       case "camera": return `${(item as CameraItem).color}|${doc.unitsPerFoot}`;
+      case "pole": return `${(item as PoleItem).kind}|${(item as PoleItem).height}|${doc.unitsPerFoot}`;
       case "image": return `${(item as ImageItem).src.length}|${(item as ImageItem).src.slice(-32)}|${(item as ImageItem).width}|${(item as ImageItem).height}`;
       default: return "";
     }
@@ -1460,6 +1462,7 @@ export class SiteView {
       }
       case "paving": return createPaving(item as PavingItem, (x, y) => this.h(x, y), doc.gridSize, doc.unitsPerFoot, this.ground.detail);
       case "camera": return createCameraModel((item as CameraItem).color, doc.unitsPerFoot);
+      case "pole": return createPoleModel(item as PoleItem, doc.unitsPerFoot);
       case "image": {
         const img = item as ImageItem;
         const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true });
