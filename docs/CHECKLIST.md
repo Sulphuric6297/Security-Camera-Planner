@@ -93,7 +93,62 @@ real redesign: GlideLine's layout, in this app's theme, designed around the rese
 Filled in from the full inventory of GlideLine against this app (3D scene, editing tools, panels,
 data). Each one stays in or out by the guiding principle, with the reason written here.
 
-- [ ] (inventory in progress: items are added here as it lands)
+From the full inventory of GlideLine against this app. In priority order; "out" items say why.
+
+Import and data:
+- [ ] Reliable OpenStreetMap fetch: every server at once, OpenFreeMap vector tiles when all are busy
+      (`geo/osmFetch.ts`, `geo/vectorTiles.ts`), and downloads kept for the session (`geo/cache.ts`)
+- [ ] LiDAR ground as the terrain (`groundOnGrid`): berms and grade changes that block views
+- [ ] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`)
+- [ ] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows
+- [ ] Traced buildings from Overture Maps (`geo/buildings.ts` `allBuildings`): sheds, garages, and
+      sites outside the US
+- [ ] Roof colors from the photo, building type, and the front door toward the street
+      (`geo/roofColors.ts`, `buildingParts.ts`)
+- [ ] No trees on roads, paving or water, and lamp posts and poles not taken for trees
+      (`treeFree.ts`, `lampLike`, `postsAmong`)
+- [ ] Photo choices with their dates and seasons, and near-infrared for finding trees and water
+      (`geo/photoSources.ts`); woods, water and tree heights from the photo where no survey flew
+      (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`)
+- [ ] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
+      kept on re-import (`signOf`, `freshOnly`, `importHand.ts`)
+- [ ] US government water (creeks, ponds) (`geo/usgov.ts`)
+- [ ] Trees grown by the years since the survey, and the measured trees' settings
+      (`MeasuredTrees.tsx`, `grownTree`)
+- [ ] Backyard pools found on the photo (`geo/courtsFound.ts`)
+- [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`)
+
+The 3D scene:
+- [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`)
+- [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather)
+- [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
+      `createAmenity`), and power lines (`parkProps.ts`)
+- [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`)
+- [ ] Coverage fans stop at solid fences on the map too (today only the numbers do)
+- [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
+      tall grass by area (`grassMaps.ts`)
+- [ ] Walk the yard at eye level (GlideLine's stand-and-walk view)
+- [ ] Freestanding decks, stairs and retaining walls (`three/structures.ts`)
+
+Editing and the interface:
+- [ ] Your location on the map, placing a camera where you stand, and an on-site view by GPS and
+      compass (`MyLocation.tsx`, `PlaceByGps.tsx`, `OnSite.tsx`)
+- [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`)
+- [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`)
+- [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`)
+- [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`)
+- [ ] One fast tooltip system (`tooltips.ts`)
+- [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`)
+- [ ] Feet or meters (`units.ts`)
+- [ ] Lag recorder (`PerfPanel.tsx`)
+
+Out, by the guiding principle:
+- Holes, tees, baskets, fairways, course maps, signs, flyovers, exports, the server (disc golf only)
+- Underbrush from Sentinel-2 (`sentinel.ts`, `undergrowth.ts`): park-scale brush, not a home's
+- Import music and the animated build (`importSound.ts`, `importShow.ts`): delight only, adds waiting
+- Rocks and boulders (`three/rocks.ts`): rarely in a camera's way at a home
+- Turned (not north-up) site frames (`geoRef.ts` reframe): little use for a lot
+- Denmark's maps (`denmark.ts`): needs a token; no gain for this app's users
 
 ## D. Confirm all of it (request 11)
 
