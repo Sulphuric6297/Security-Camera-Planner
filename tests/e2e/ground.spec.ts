@@ -147,6 +147,7 @@ test.describe("ground texture in the map", () => {
   });
 
   test("grass blades grow on the photo's lawn in a camera's picture; off with the ground texture, and without a graphics card", async ({ page }) => {
+    test.setTimeout(180_000); // an import, then camera pictures with grass drawn in software (slow without a GPU)
     await importSite(page);
     await page.keyboard.press("Escape");
     await placeWithKey(page, "c", 0.3, 0.7);
@@ -156,7 +157,8 @@ test.describe("ground texture in the map", () => {
     // (automatic: none here, a browser drawing without a graphics card)
     await page.waitForTimeout(500);
     expect(await blades()).toBe(0);
-    await page.evaluate(() => (window as any).__scpView.setGrass(2));
+    // (the lightest grass: drawing blades without a graphics card, as here, is slow)
+    await page.evaluate(() => (window as any).__scpView.setGrass(1));
     await expect.poll(blades, { timeout: 30_000 }).toBeGreaterThan(1000);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Map settings" }).click();
