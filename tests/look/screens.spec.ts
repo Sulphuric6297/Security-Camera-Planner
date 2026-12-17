@@ -492,6 +492,8 @@ test("ground and sky", async ({ page }) => {
     // (aimed nearly level, so the sky shows over the yard)
     s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, pitch: -8 } : i)), pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
   }, cam);
+  // (grass blades are off without a graphics card, as here: on for the picture)
+  await page.evaluate(() => (window as any).__scpView.setGrass(2));
   await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
   await page.getByRole("button", { name: "Look through this camera" }).click();
   await page.waitForTimeout(1500);

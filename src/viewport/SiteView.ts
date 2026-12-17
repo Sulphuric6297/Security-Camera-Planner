@@ -33,6 +33,8 @@ import { create3dCar, getCarSignature, resolveVehicleType } from "../three/model
 import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
+import { Grass, type GrassQuality } from "../three/grass";
+import { grassMaps, grassTerrain } from "./grassMaps";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
 import { doorsOnWalls } from "../three/buildings";
 import { createCameraModel } from "../three/cameraModel";
@@ -176,6 +178,13 @@ export class SiteView {
     if (m && !m.parent) this.scene.add(m);
     this.invalidate();
   });
+  /** Grass blades on the lawns near the eye (three/grass, in feet: its group is scaled to plan units). */
+  private grass = new Grass();
+  /** Grass detail: as set, or automatic (off without a graphics card, where each blade is the processor's work). */
+  private grassSetting: GrassQuality | "auto" = "auto";
+  private software = false;
+  private grassKey = "";
+  private grassTerrainRef: unknown = null;
   /** Whether the last camera picture had the photographed sky (for tests). */
   private skyShown = false;
   photoSkyShown() { return this.skyShown; }
@@ -302,7 +311,14 @@ export class SiteView {
     c.addEventListener("rest", () => { this.posePinned = false; });
 
     this.ground = new Ground(this.renderer, () => this.invalidate(true));
-    this.scene.add(this.ground.group, this.itemsGroup, this.coverageGroup, this.fx, this.horizon, this.skyDome);
+    this.scene.add(this.ground.group, this.itemsGroup, this.coverageGroup, this.fx, this.horizon, this.skyDome, this.grass.group);
+    // (software rendering, as in a machine without a graphics card: grass starts off)
+    try {
+      const gl = this.renderer.getContext();
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+      this.software = /swiftshader|llvmpipe|software|basic render/i.test(name);
+    } catch { this.software = false; }
 
     const brushGeo = new THREE.BufferGeometry();
     brushGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(72 * 3), 3));
@@ -875,8 +891,9 @@ export class SiteView {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowsDirty = false;
     }
-    // A camera's picture is from near the ground: the ground texture shows
+    // A camera's picture is from near the ground: the ground texture and the grass show
     this.ground.detailActive(true);
+    this.updateGrass(eye);
     const k = lensBarrel(hFov);
     if (k > 0.005) {
       // Wide lenses bend straight lines (barrel distortion): draw the picture off screen, then bend it.
@@ -960,6 +977,7 @@ export class SiteView {
     this.endDragListeners?.();
     this.controls.dispose();
     this.photoSky.dispose();
+    this.grass.dispose();
     this.ground.dispose();
     disposeObjectDeep(this.scene);
     this.env.dispose();
@@ -1016,6 +1034,7 @@ export class SiteView {
     this.fadeTreesInTheWay();
     // Ground texture only when close enough to see it (within about 250 ft of what you look at)
     this.ground.detailActive(dist < 250 * this.upf());
+    this.updateGrass(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     this.layout();
     const info = this.viewInfo();
@@ -1159,6 +1178,58 @@ export class SiteView {
   private upf() {
     return this.doc?.unitsPerFoot ?? 1;
   }
+
+  /** How much grass to draw now: as set, or automatically (none without a graphics card); none
+   * with the ground texture switched off. */
+  private grassQuality(): GrassQuality {
+    if (!this.doc?.groundDetail) return 0;
+    if (this.grassSetting !== "auto") return this.grassSetting;
+    return this.software ? 0 : 2;
+  }
+
+  /** Grass detail (0 off .. 3 dense, or automatic). For tests and settings. */
+  setGrass(quality: GrassQuality | "auto") {
+    this.grassSetting = quality;
+    this.invalidate();
+  }
+
+  /** Grass blades drawn in the last picture (for tests). */
+  grassBlades() {
+    return this.grass.blades;
+  }
+
+  /** The grass under an eye (world position): its maps brought up to date, moved under the eye. */
+  private updateGrass(eye: THREE.Vector3) {
+    const doc = this.doc;
+    const q = doc ? this.grassQuality() : 0;
+    this.grass.setQuality(q);
+    if (!doc || !q) { this.grass.group.visible = false; this.grass.blades = 0; return; }
+    const upf = doc.unitsPerFoot || 1;
+    const cover = this.ground.detail.coverMap.value as THREE.DataTexture | null;
+    const key = [doc.items, doc.groundPaint, cover?.uuid, doc.canvas.width, doc.canvas.height, upf, JSON.stringify(doc.background.rect)];
+    if (key.some((v, i) => v !== (this.grassKeyParts[i] ?? null))) {
+      this.grassKeyParts = key;
+      const img = cover?.image as { data: ArrayLike<number>; width: number; height: number } | undefined;
+      const maps = grassMaps(doc, img ? { data: img.data, width: img.width, height: img.height } : null);
+      this.grassHas = !!maps;
+      if (maps) this.grass.setMaps(maps);
+      const r = doc.background.rect;
+      this.grass.setPhoto(this.ground.photo, { x: r.x / upf, y: r.y / upf, width: r.width / upf, height: r.height / upf }, 0.8);
+    }
+    if (this.grassTerrainRef !== doc.heights || this.grassKey !== `${doc.canvas.width}|${doc.canvas.height}|${doc.gridSize}|${upf}`) {
+      this.grassTerrainRef = doc.heights;
+      this.grassKey = `${doc.canvas.width}|${doc.canvas.height}|${doc.gridSize}|${upf}`;
+      this.grass.setTerrain(grassTerrain(doc));
+    }
+    if (!this.grassHas) { this.grass.group.visible = false; this.grass.blades = 0; return; }
+    this.grass.group.scale.setScalar(upf);
+    const ft = eye.clone().divideScalar(upf);
+    const ground = (x: number, z: number) => this.h(x * upf, z * upf) / upf;
+    // (still: the view draws only when something changes, so no wind)
+    this.grass.update(ft, ground(ft.x, ft.z), 0, 0, ground);
+  }
+  private grassKeyParts: unknown[] = [];
+  private grassHas = false;
 
   private cameraWorld(cam: CameraItem) {
     const doc = this.doc!;

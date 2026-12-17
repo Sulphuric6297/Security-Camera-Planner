@@ -73,7 +73,7 @@ Useful commands:
 | `terrain.spec.ts` | Contours off by default and toggleable; sculpted terrain not overwritten by elevation; the brush works as fast at a low frame rate; Woods brush plants/clears trees, with Undo |
 | `roof-trace.spec.ts` | Click a roof on the satellite image to trace a building |
 | `persistence.spec.ts` | IndexedDB autosave restore, Save → New → Open round trip, Recent plans (New keeps the plan, Undo, reopen, delete, duplicate) |
-| `views-and-report.spec.ts` | 3D render, camera preview, trees in front of the house see-through (but not the selected one), 3D lighting (no fog, full-site shadows), solid roofs with photo roofs as an option + roof picker, walls with siding/windows and doors at marked door spots, camera wall tiles, PDF report contents (schedule, parts list, coverage checklist), camera list CSV |
+| `views-and-report.spec.ts` | 3D render, camera preview, trees are real grown models (species, New shape), trees in front of the house see-through (but not the selected one), 3D lighting (no fog, full-site shadows), solid roofs with photo roofs as an option + roof picker, walls with siding/windows and doors at marked door spots, camera wall tiles, PDF report contents (schedule, parts list, coverage checklist), camera list CSV |
 | `workflow.spec.ts` | Step-driven side panel + Next, selection action bar, scale bar accuracy, zoom to fit/selection, auto-zoom + north arrow after import, shortcuts dialog, 3D snapshot menu, bigger handles on touch screens, picking from a side list brings the item into view |
 | `protect.spec.ts` | Marking spots to protect, checklist + score, blocked views, aim at a spot/target, outcome presets, blind-spot overlay, camera onto a building mounts on its wall, Suggest cameras (+ undo), Fix a spot (aim + zoom the best camera, or turn an idle one), spots renamed for their kind, buildings in the camera plan, open-sided buildings don't block, drawing porch/carport parts of a house (cameras see under them, Esc, remove one), night/infrared check |
 | `coverage.spec.ts` | Coverage math: DORI level, field of view, range, under-camera blind spot, walls and trees blocking, best camera per spot, blind-spot grid, wide-lens curve (pure logic) |
@@ -83,12 +83,12 @@ Useful commands:
 | `geometry.spec.ts` | Plan geometry helpers such as clipping footprints to the site; wall cameras stay outside L-shaped houses, walls left around porch/carport parts, windows and doors (automatic layout, a door replaces the window it overlaps) (pure logic) |
 | `buildings3d.spec.ts` | 3D roofs: roof choice, gable/hip/flat geometry, photo texture coordinates, exact wall height, facade window bays, doors on walls, light soffits under eaves, open-sided buildings (porch, carport), houses with porch/carport parts (no walls there, posts, walls face out) (pure logic) |
 | `items.spec.ts` | New items at real-world size for any map scale, the 3D car exactly its stated length, old-save migration (pure logic) |
-| `pov.spec.ts` | Looking through a camera: Enter/Look through, drag to aim, scroll to zoom the lens, arrows/thumbnails/Tour switch cameras, Esc back, Night (infrared) view, the picture fills the window with Settings beside it, closing with its X/tabs/steps; camera pictures rendered from the 3D scene |
+| `pov.spec.ts` | Looking through a camera: Enter/Look through, drag to aim, scroll to zoom the lens, arrows/thumbnails/Tour switch cameras, Esc back, Night (infrared) view, the picture fills the window with Settings beside it, closing with its X/tabs/steps; a photographed sky by day, none at night; camera pictures rendered from the 3D scene |
 | `cabling.spec.ts` | Recorder and cable runs: run lengths, 300 ft limit, recorder size (pure logic); placing/moving the recorder, cable runs on the map, totals in the Report step and PDF |
 | `detect.spec.ts` | Finding tree crowns and parked cars on an aerial photo, ignoring lawns and shadows; a hand-labelled real satellite photo of a parking lot (`tests/fixtures/aerial`) (pure logic) |
 | `house-editing.spec.ts` | Hands-on editing of a porch house (mouse and keyboard, checked on screen): the picked door's dot on the door, windows dragged up the wall and the bottom square for the sill, locked houses still edit their windows/porches but don't move, copy/paste windows (Ctrl+C/V) and porches (right-click), steps from a railing's right-click, menus stay on screen, cameras under porches and carports, floor height (crawl space), a patio's handles on the patio |
-| `ground.spec.ts` | Ground texture over the photo: lawn, concrete, asphalt, soil and pools told apart by color and graininess, shadows filled from around them, a real parking-lot photo (pure logic); the texture is on after an import, the Ground texture switch; painting the ground (dabs, solid fast strokes, Shift takes it off, Undo, kept after a reload) |
-| `paving.spec.ts` | Driveways, walkways and patios: draped on sloping ground, cut to the terrain grid, a drawn driveway becomes the spot to protect (pure logic); bendable paths (even width, smooth, square ends) (pure logic); placing one with W, surface/kind, bending it, its width, switching to a free shape |
+| `ground.spec.ts` | Ground texture over the photo: lawn, concrete, asphalt, soil and pools told apart by color and graininess, shadows filled from around them, a real parking-lot photo (pure logic); the photographed scans are on after an import, the Ground texture switch; grass blades on the lawn in a camera's picture (off with the switch and without a graphics card); painting the ground (dabs, solid fast strokes, Shift takes it off, Undo, kept after a reload) |
+| `paving.spec.ts` | Driveways, walkways and patios: draped on sloping ground, cut to the terrain grid, a drawn driveway becomes the spot to protect (pure logic); bendable paths (even width, smooth, square ends) (pure logic); placing one with W (photographed asphalt), surface/kind, bending it, its width, switching to a free shape |
 
 When you add a feature in a new area, add a new spec file and a row to this table.
 
@@ -112,6 +112,7 @@ When you add a feature in a new area, add a new spec file and a row to this tabl
 
 ## Design direction
 
+`docs/GLIDELINE-PORT.md` is the plan for bringing GlideLine's gains over, phase by phase.
 `docs/REDESIGN.md` holds the research-based UX plan, organized in phases. Read it before UI work, and
 keep it updated as phases ship.
 

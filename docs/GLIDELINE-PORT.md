@@ -2,50 +2,82 @@
 
 GlideLine (github.com/Sulphuric6297/GlideLine) is a disc golf course designer built on this app's
 map engine. It has since gained a lot that this app can use. This is the plan for bringing those
-gains back, in this app's own look (dark slate and emerald), without its disc golf parts.
+gains back, in this app's own look (dark slate and emerald), without its disc golf parts, and
+then for designing the whole app around research on what makes a great tool for the job.
 
-**The test for every item:** does it make the place look more like the real place, so what each
-camera will see is believable? Or does it make the app easier to use? If neither, it stays out.
+**The guiding principle (the owner's):** the app is for seeing what each camera will look at, in a
+realistic recreation of the place. Intuitive design is key and ease of use is important. Every
+item below must either make the place look and behave more like the real place (so each camera's
+picture is believable: what it sees, what blocks it) or make the app easier to use. If neither,
+it stays out.
 
 Left out on purpose: the self-hosted server and accounts, holes/tees/baskets/fairways, painted
 course maps and the map designer, tee signs, scorecards, flyover videos, course exports.
 
+How it is done: one phase at a time, each step committed on its own with its tests and looked at
+in the browser (before/after screenshots), the full suite run by CI on the pull request.
+
 ## Phase 1: trees (done)
 
-- [x] Real tree models grown by ez-tree (MIT): photographed bark and leaves on a branching skeleton,
-  oak, ash, maple, aspen, birch, willow, Bradford pear, beech, pine, tall pine, spruce, cedar and
-  bushes; a close, a middle and a far version by distance from the camera. Palms keep the
-  hand-built palm (ez-tree has none). Grown trees are kept in the browser for the next visit.
+- [x] Real tree models grown by ez-tree (MIT): photographed bark and leaves on a branching
+  skeleton; oak, ash, maple, aspen, birch, willow, Bradford pear, beech, pine, tall pine, spruce,
+  cedar and bushes; close, middle and far versions by distance. Palms keep the hand-built palm.
+  Grown trees are kept in the browser for the next visit; the app opens at once and the real
+  trees replace stand-ins once ez-tree has loaded.
 - [x] Tree inspector: species, and "New shape" for another tree of the same species.
-- three.js moved to 0.170 (ez-tree needs 0.167 or newer).
+- [x] three.js moved to 0.170 (ez-tree needs 0.167 or newer).
 
-## Phase 2: the ground and sky a camera sees
+## Phase 2: the ground and sky a camera sees (done)
 
-- Grass as blades in 3D near the camera (GlideLine `three/grass.ts`, `three/tufts.ts`), off without
-  a graphics card.
-- Photographed ground surfaces (grass, concrete, asphalt, dirt, gravel, mulch; CC0 scans,
-  `public/ground`), replacing the drawn grain in `three/groundDetail.ts`.
-- Sky photos and sun (`public/sky`), soft shadows (`three/softShadows.ts`), haze.
-- Water: pools and ponds that reflect the sky (`three/water.ts`).
-- Quality that adapts to slow frames, lighter on phones.
+- [x] Photographed ground surfaces (CC0 scans: grass, concrete, asphalt, dirt, gravel and more),
+  hex-tiled so no repeat shows, with bumps the sun lights; placed by the photo's lawn/paving/soil
+  mask and by painted ground. Concrete, asphalt and gravel paving take them too.
+- [x] A photographed sky in camera pictures (midday, afternoon or sunset by the sun's height,
+  turned to the sun); the distance haze takes its horizon color.
+- [x] Grass blades on the lawns near the eye (on the photo's lawn and painted grass, never on
+  paving or under buildings), with the Ground texture switch, automatic off without a graphics card.
 
-## Phase 3: buildings that look like the real house
+## Phase 3: light that matches the real place
+
+- Sky light from the photographed sky (its picture as the environment), neutral tone mapping,
+  soft shadows (`three/softShadows.ts`), as GlideLine lights its scenes.
+- Quality that adapts to slow frames (fewer full-detail trees, less grass) and lighter defaults
+  on phones; nothing drawn while the view sits still.
+
+## Phase 4: buildings that look like the real house
 
 - Photographed wall and roof materials (CC0 scans, `public/buildings`, `three/buildingLook.ts`):
-  lap siding, board and batten, brick, stone, stucco, shingles, metal, slate, shakes, clay tile.
-- Rocks and boulders (`three/rocks.ts`), walls and fences (`three/walls.ts`, chain-link fence):
-  what actually blocks or frames a camera's view.
+  lap siding, board and batten, brick, stone, stucco; shingles, metal, slate, shakes, clay tile.
+  Picked in the building inspector, a sensible default from the roof color on the photo.
 
-## Phase 4: importing the real place
+## Phase 5: what stands in a camera's way
 
+- Fences and walls (`three/walls.ts`, `three/structures.ts`: wood privacy fence, chain-link,
+  stone and block walls) drawn as lines; they block views like buildings do, by their height.
+- Rocks and boulders (`three/rocks.ts`).
+- Pools and ponds as water reflecting the sky (`three/water.ts`).
+- Hedges and bushes along a line (GlideLine's hedges).
+
+## Phase 6: many trees, fast; trees as they really stand
+
+- Trees drawn instanced (the tree kit's `Forest`, GlideLine's placed-tree batching): the woods
+  brush and imports with hundreds of trees stay fast.
 - Measured trees from USGS LiDAR (`lib/lidar.ts`, `lib/geo/lidarFetch.ts`): each tree as tall and
-  wide as it really stands, so blocked views are real.
-- Woods drawn instanced (`three/woods.ts`, the tree kit's `Forest`): thousands of trees stay fast.
-- Stands of trees and water on the photo brought in as areas.
+  wide as it really stands, on import or from the Site step, so blocked views are real.
+- Stands of trees on the photo and OpenStreetMap woods brought in as woods.
 
-## Phase 5: easier to use
+## Phase 7: easier to use (GlideLine's interaction work)
 
 - Phones and tablets: the map is the screen, steps in a bar, the panel in a bottom sheet
-  (`components/mobile/`), 44 px targets, long-press menus.
-- Drag a box to pick several things; move, nudge, duplicate and delete them together.
-- Go to (Ctrl+K): a camera, a spot to protect, a building or a step by name.
+  (`components/mobile/`), 44 px targets, long-press menus, drawing by taps with Done/Undo.
+- Drag a box (or Shift+drag) to pick several things; move, nudge, duplicate, lock and delete
+  them together (one undo step each).
+- Go to (Ctrl+K or /): a camera, a spot to protect, a building or a step by name.
+
+## Phase 8: research and design the whole app around it
+
+- Research what makes a great tool for planning home and small-business cameras: what people
+  need to decide (where, which camera, will it see faces/plates, what's blocked, at night),
+  where today's tools lose them, and how the best planning and 3D tools stay easy.
+- Redesign the UI and UX around the findings and the guiding principle; update
+  `docs/REDESIGN.md` with the research and the design, then build it step by step.

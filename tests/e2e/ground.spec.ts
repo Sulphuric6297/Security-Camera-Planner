@@ -2,7 +2,7 @@
 // worked out from its colors and graininess, and real-scale texture of each is laid over it.
 import { readFileSync } from "fs";
 import { decode } from "fast-png";
-import { test, expect, importSite, planPoint } from "./fixtures";
+import { test, expect, importSite, planPoint, placeWithKey } from "./fixtures";
 import { classifyCover, coverAt, coverOfColor } from "../../src/lib/geo/landCover";
 import { paintAt, paintCircle, paintStroke } from "../../src/lib/groundPaint";
 
@@ -144,6 +144,24 @@ test.describe("ground texture in the map", () => {
     await page.waitForTimeout(1500);
     await page.reload();
     await expect.poll(async () => Object.keys(await page.evaluate(() => (window as any).__scpProject().groundPaint ?? {})).length).toBe(count);
+  });
+
+  test("grass blades grow on the photo's lawn in a camera's picture; off with the ground texture, and without a graphics card", async ({ page }) => {
+    await importSite(page);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "c", 0.3, 0.7);
+    const blades = () => page.evaluate(() => (window as any).__scpView.grassBlades());
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("camera-look")).toBeVisible();
+    // (automatic: none here, a browser drawing without a graphics card)
+    await page.waitForTimeout(500);
+    expect(await blades()).toBe(0);
+    await page.evaluate(() => (window as any).__scpView.setGrass(2));
+    await expect.poll(blades, { timeout: 30_000 }).toBeGreaterThan(1000);
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Ground texture").uncheck();
+    await page.keyboard.press("Enter");
+    await expect.poll(blades).toBe(0);
   });
 
   test("after an import the photo gets its ground texture up close; the switch turns it off and on, and is remembered", async ({ page }) => {
