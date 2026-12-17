@@ -61,7 +61,8 @@ test.describe("guided workflow and plan tools", () => {
     await expect(step(page, 0)).toHaveAttribute("data-done", "true");
     await expect(page.getByTestId("step-panel")).toContainText("Buildings");
     await summary.getByRole("button", { name: "View in 3D" }).click();
-    await expect.poll(() => page.evaluate(() => (window as any).__scpView.viewInfo().tiltDeg)).toBeGreaterThan(20);
+    // (the first 3D pictures of an imported site are built and drawn in software here: slow)
+    await expect.poll(() => page.evaluate(() => (window as any).__scpView.viewInfo().tiltDeg), { timeout: 30_000 }).toBeGreaterThan(20);
   });
 
   test("the selection action bar duplicates, rotates and deletes", async ({ page }) => {

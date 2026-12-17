@@ -33,6 +33,7 @@ import { create3dCar, getCarSignature, resolveVehicleType } from "../three/model
 import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezLoaded, ezReady, leafThin } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
+import { groundShader } from "../three/groundDetail";
 import { fadeStep } from "../lib/fade";
 import { setWaterSky, waterUniforms } from "../three/water";
 import { softenShadows } from "../three/softShadows";
@@ -346,6 +347,9 @@ export class SiteView {
     // (without a graphics card, as GlideLine does: fewer trees in full detail, lighter far ones,
     // and no melting between versions, which draws a tree twice)
     if (this.software) {
+      // (and the ground's own far-off grain and patches left out of its shader: never used where
+      // grass and the photo cover it, and slow to build and draw in software)
+      groundShader.card = false;
       forestDetail.nearFt = 70;
       forestDetail.melt = false;
       leafThin.mid = [6, 2.3];
