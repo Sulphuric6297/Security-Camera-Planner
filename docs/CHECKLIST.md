@@ -188,6 +188,20 @@ GlideLine's photo choices, left out before only because of request 12's stricter
 Research first (what installers and homeowners need from a plan), then the gaps it shows, each
 built and tested, or left out with its reason. See `docs/REDESIGN.md`, Round 6.
 
+- [ ] The printed plan: north arrow, scale bar, camera numbers — built, in PR #3
+- [ ] Each spot: its best camera's distance and pixels a foot there — built, in PR #3
+- [ ] Each camera's install sheet: mount, bearing and tilt, the middle of its picture, cable and
+      power, what it covers, its picture by day and at night — built, in PR #3
+- [ ] The parts list: mounts, PoE budget (PoE+ where needed), the drive, battery backup,
+      connectors — built, in PR #3
+- [ ] Privacy: a view that takes in a building that isn't yours, in the panel and the report — built, in PR #3
+- [ ] Before you install (checklist in the report) — built, in PR #3
+- [ ] A camera off to the side of a door sees faces side-on (the face angle that identifying a
+      face depends on): said in its panel — built, in PR #3
+- [ ] The app's theme throughout (the purple buttons emerald; blue only for night) — built, in PR #3
+- [x] ~~Real camera models' own power draw~~ left out for now: the catalog has no power figures;
+      the estimate by resolution and infrared reach is what installers use to size a supply
+
 ## D. Confirm all of it (request 11)
 
 - [ ] Every item above ticked, or left out with its reason written here

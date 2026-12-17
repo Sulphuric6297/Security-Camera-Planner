@@ -410,6 +410,39 @@ does that; here, in the same words a homeowner uses:
   missing tree or shed, and the season decides whether the trees a winter survey missed come in from
   the photo.
 
+## Round 6: the report and what installing takes (request 13)
+
+Research (installer specifications, the IEC 62676-4 pixel-density standard as camera makers and
+design tools explain it, PoE and storage guides, and homeowners' most common mistakes):
+
+- **The camera schedule is the installer's core document**: each camera's number (for labeling
+  its cable), where it goes, its mount, what it watches and where its cable ends. Project
+  specifications ask for a site plan with each camera's field of view and a sign-off of each
+  view with the owner before mounting.
+- **Design to the farthest spot a camera must serve**, in pixels a foot there: about 80 px/ft to
+  identify a face, 40 to recognize, 8 to detect. A design tool shows these per spot, not only as
+  rings.
+- **Power over the cable (PoE) is sized at night**, infrared on, and a supply kept under 80% of its
+  budget; plain PoE (802.3af) gives 12.95 W at the camera, above that needs PoE+.
+- **Homeowners' common mistakes**: not planning power (no battery backup), cameras that show
+  live video but don't record, views that reach into neighbors' windows (privacy zones fix it;
+  audio-recording consent differs by state), never checking the view at night, aiming at the sky
+  or into branches.
+
+What changed:
+
+| Gap the research showed | Now |
+| --- | --- |
+| The printed plan had no north or scale | North arrow and a scale bar of round feet; each camera numbered as in the schedule |
+| A spot said "covered", not by how much | Each spot: how far its best camera is and the pixels a foot it gets there |
+| Nothing said where to aim on site | Each camera's install sheet: mount height and surface, compass bearing and tilt, what's in the middle of its picture, cable length and power, what it covers |
+| Only the daytime picture | Its picture by day and at night (infrared), side by side |
+| The parts list stopped at cameras, recorder and cable | Junction boxes or pole brackets per camera, the PoE budget (PoE+ ports where a camera needs them), a surveillance-rated drive, a battery backup sized to the load, connectors |
+| Neighbors' privacy wasn't raised | A camera whose view takes in a building that isn't yours says so, in its panel and its install sheet, with the fix (a privacy zone) |
+| No steps for the day of the install | "Before you install": walk the site, match each live picture to its view here, check at night, privacy zones and audio laws, confirm it records, label and seal cables, the recorder on battery backup out of sight |
+| Faces at a door seen side-on weren't caught | A camera well round to the side of a door (over 50° off its front) says so, with the fix: mount it more in front |
+| Purple buttons off the app's theme | Emerald throughout; blue stays only for night |
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.
