@@ -139,6 +139,33 @@ test.describe("guided workflow and plan tools", () => {
     await expect(panel).toHaveCount(0);
   });
 
+  test("Go to (Ctrl+K, / or the menu) finds a camera or a building by name, and steps", async ({ page }) => {
+    await placeWithKey(page, "b", 0.3, 0.3);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "c", 0.7, 0.7);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const [cam] = await itemsOfType(page, "camera");
+    await page.keyboard.press("Control+k");
+    const box = page.getByRole("dialog", { name: "Go to" });
+    await box.getByLabel("Go to").fill("came");
+    await page.keyboard.press("Enter");
+    await expect(box).toHaveCount(0);
+    await expect(page.getByLabel("Inspector")).toContainText(cam.label);
+    // A step by name, from "/"
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("/");
+    await box.getByLabel("Go to").fill("review");
+    await box.getByRole("option").first().click();
+    await expect(page.getByTestId("step-panel")).toHaveAttribute("data-step", "review");
+    // From the menu too (no keyboard needed)
+    await page.getByTitle("More").click();
+    await page.getByRole("button", { name: "Go to… (Ctrl+K)" }).click();
+    await expect(box).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+  });
+
   test("keyboard shortcuts list opens with ? and from the menu", async ({ page }) => {
     await page.keyboard.press("?");
     const dlg = page.getByRole("dialog", { name: "Keyboard shortcuts" });

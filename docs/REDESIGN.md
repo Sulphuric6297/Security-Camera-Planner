@@ -308,9 +308,9 @@ siding and roofing, fences, hedges, pools, grass). This round makes the app arou
 
 ### The design, step by step
 
-Status: steps 1 to 4 and 6 are built. Step 5 was already there (a selected camera's picture opens
+Status: steps 1 to 4, 6 and Go to (step 7) are built. Step 5 was already there (a selected camera's picture opens
 at 420 px, resizable to 960, in a window that keeps clear of the camera); on a phone the picture
-is a tap away (Look through). Step 7 is next.
+is a tap away (Look through). Box select (the rest of step 7) is next.
 
 1. **Daylight by default.** The scene is lit for a clear afternoon at the site unless a time is
    picked; "Now" stays one click away and Night is its own check.

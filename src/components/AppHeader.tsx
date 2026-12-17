@@ -20,7 +20,8 @@ import {
   PanelLeft,
   CircleHelp,
   Copy,
-  Trash2
+  Trash2,
+  Search
 } from "lucide-react";
 import type { ViewMode } from "../types";
 import type { PlanMeta } from "../lib/storage";
@@ -51,6 +52,8 @@ type Props = {
   onAddOverlay: () => void;
   onAddViewToReport: () => void;
   onShortcuts: () => void;
+  /** Go to a camera, a spot, a building or a step by name. */
+  onGoTo: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   className?: string;
@@ -262,6 +265,7 @@ export function AppHeader(props: Props) {
           {menuOpen && (
             <div className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-1.5 z-50">
               {[
+                { icon: Search, label: "Go to… (Ctrl+K)", action: props.onGoTo },
                 { icon: Settings, label: "Plan settings", action: props.onSettings },
                 { icon: Upload, label: "Use my own map image…", action: props.onUploadBaseMap },
                 { icon: ImageIcon, label: "Add image overlay…", action: props.onAddOverlay },

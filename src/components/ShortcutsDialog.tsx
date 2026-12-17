@@ -33,6 +33,7 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
       ["N", "North up"],
       ["0 / F", "Fit the site / the selection"],
       ["Enter", "Look through the selected camera (Esc: back, ← →: other cameras, N: night, S: settings)"],
+      ["Ctrl+K or /", "Go to a camera, spot, building or step"],
       ["?", "This list"]
     ]
   },

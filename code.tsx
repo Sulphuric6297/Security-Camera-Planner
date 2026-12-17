@@ -51,6 +51,7 @@ import { SitePickerMap } from "./src/components/SitePickerMap";
 import { CameraSetupPanel } from "./src/components/CameraSetupPanel";
 import { AppHeader, STEPS, WorkflowStepId } from "./src/components/AppHeader";
 import { SheetHandle } from "./src/components/SheetHandle";
+import { GoTo } from "./src/components/GoTo";
 import { StepPanel } from "./src/components/StepPanel";
 import { ToolPanel, type ToolDefaults } from "./src/components/ToolPanel";
 import { ShortcutsDialog } from "./src/components/ShortcutsDialog";
@@ -219,6 +220,7 @@ export default function SecurityPlanner() {
   }, [groundDetail]);
   // Layout: the workflow sidebar on the left can be hidden for more map.
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [goToOpen, setGoToOpen] = useState(false);
   // On a phone: the map is the screen, the step panel and the selection's panel a bottom sheet over
   // it at one of three heights (docs/REDESIGN.md, round 2)
   const narrow = useNarrow();
@@ -3140,6 +3142,12 @@ export default function SecurityPlanner() {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const mod = event.ctrlKey || event.metaKey; // Cmd on Mac
+      // Go to: a camera, a spot, a building or a step by name
+      if ((mod && event.key.toLowerCase() === "k") || (!mod && event.key === "/")) {
+        event.preventDefault();
+        setGoToOpen(true);
+        return;
+      }
 
       // Single-key tools (shown in the toolbar tooltips)
       if (!mod && !event.altKey) {
@@ -5244,6 +5252,19 @@ export default function SecurityPlanner() {
           Click an edge to insert a vertex.
         </div>
       )}
+      {goToOpen && (
+        <GoTo
+          entries={[
+            ...items.filter(i => i.type === "camera").map(i => ({ id: i.id, label: (i as CameraItem).label || "Camera", kind: "camera" as const })),
+            ...items.filter(i => i.type === "target").map(i => ({ id: i.id, label: (i as TargetItem).label || "Spot", kind: "spot" as const, hint: "spot to protect" })),
+            ...items.filter(i => i.type === "building").map((i, n) => ({ id: i.id, label: (i as BuildingItem).label?.trim() || `Building ${n + 1}`, kind: "building" as const })),
+            ...STEPS.map((st, n) => ({ id: st.id, label: st.label, kind: "step" as const, hint: `step ${n + 1}` }))
+          ]}
+          onPick={id => { setPovCamId(null); selectFromList(id); }}
+          onStep={st => { setPovCamId(null); handleWorkflowStep(st); }}
+          onClose={() => setGoToOpen(false)}
+        />
+      )}
       {/* --- Left sidebar: the guided workflow (steps) --- */}
       {(narrow ? !inspectorVisible : sidebarOpen) && !povCamId && (
         <aside
@@ -5362,6 +5383,7 @@ export default function SecurityPlanner() {
         className="absolute top-0 left-0 right-0"
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(v => !v)}
+        onGoTo={() => setGoToOpen(true)}
         projectName={projectName}
         onRename={setProjectName}
         onNew={() => { void handleNewProject(); }}
