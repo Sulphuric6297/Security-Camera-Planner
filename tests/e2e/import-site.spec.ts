@@ -2,6 +2,7 @@ import { test as pure, expect as pureExpect } from "@playwright/test";
 import { fetchOsmBuildings, osmRoof } from "../../src/lib/geo/buildings";
 import { osmFeaturesFrom } from "../../src/lib/geo/osm";
 import { clipLine, notATree, osmItems } from "../../src/lib/osmItems";
+import { ROOF_COLORS, snapRoof } from "../../src/lib/roofColors";
 import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withOsm, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
@@ -59,6 +60,8 @@ test.describe("Import Site", () => {
     expect(buildings.every(b => b.importSource === "osm")).toBe(true);
     // The house at the searched address is marked as the user's; the neighbor's isn't.
     expect(buildings.filter(b => b.mine).length).toBe(1);
+    // Each roof's color read from the photo: the house's dark roof, one of the roof colors
+    pureExpect(ROOF_COLORS.map(sw => sw.color)).toContain(buildings.find(b => b.mine)!.roofColor);
     // The map data has the house as a square, but its roof on the photo is an L: import takes the photo's shape.
     const house = buildings.find(b => b.mine)!;
     expect(house.points).toHaveLength(6);
@@ -213,7 +216,7 @@ test.describe("What's mapped around the home (OpenStreetMap)", () => {
     test.setTimeout(180_000); // two full imports
     await withOsm(page);
     const summary = await importSite(page);
-    expect(summary).toMatch(/Brought in 1 road, 1 driveway, 1 sidewalk or path, 1 parking lot, 1 water, 2 fences or hedges, \d+ mapped trees, 1 street light or pole from OpenStreetMap\./);
+    expect(summary).toMatch(/Brought in 1 road, 1 driveway, 1 sidewalk or path, 1 parking lot, 1 water, 2 fences or hedges, \d+ mapped trees, 1 street light or pole from OpenStreetMap\. Marked the front door, on the wall facing the street\./);
     const paving = (await itemsOfType(page, "paving")).filter(p => p.importSource === "osm");
     const kind = (k: string) => paving.filter(p => p.kind === k);
     const geo = await page.evaluate(() => (window as any).__scpProject().planGeoRef);
@@ -240,6 +243,11 @@ test.describe("What's mapped around the home (OpenStreetMap)", () => {
     const trees = (await itemsOfType(page, "tree")).filter(t => t.importSource === "osm");
     expect(trees.some(t => Math.abs(t.height / u - 39.4) < 0.5)).toBe(true);
     expect(trees.length).toBeGreaterThanOrEqual(4);
+    // The house's front door marked on the wall that faces the street (south here), a spot to protect
+    const doors = (await itemsOfType(page, "target")).filter(t => t.kind === "door");
+    expect(doors.map(d => d.label)).toEqual(["Front door"]);
+    const house = (await itemsOfType(page, "building")).find(b => b.mine)!;
+    expect(doors[0].y).toBeGreaterThan(house.y);
     // The street light, 18 ft tall
     const poles = await itemsOfType(page, "pole");
     expect(poles.map(p => [p.kind, p.importSource, Math.round(p.height / u)])).toEqual([["light", "osm", 18]]);
@@ -253,6 +261,7 @@ test.describe("What's mapped around the home (OpenStreetMap)", () => {
     expect(again).toHaveLength(paving.length);
     expect((await itemsOfType(page, "tree")).filter(t => t.importSource === "osm")).toHaveLength(trees.length);
     expect(await itemsOfType(page, "pole")).toHaveLength(1);
+    expect((await itemsOfType(page, "target")).filter(t => t.kind === "door")).toHaveLength(1);
   });
 
   test("its switch, its row while it comes in, and its line on the card", async ({ page }) => {
@@ -323,6 +332,18 @@ pure.describe("OpenStreetMap features (pure logic)", () => {
     // (0.5,0.5) is 2 ft from a standing tree; (0.8,0.8) is at x 80, y 20: on the roof
     pureExpect(counts.trees).toBe(1);
     pureExpect(items).toHaveLength(1);
+  });
+});
+
+pure.describe("roof colors from the photo (pure logic)", () => {
+  pure("grays by how light, colors by their hue, against the site's middle roof", () => {
+    pureExpect(snapRoof([30, 30, 32])).toBe("Black");
+    pureExpect(snapRoof([120, 120, 118])).toBe("Weathered gray");
+    pureExpect(snapRoof([215, 215, 212])).toBe("White");
+    pureExpect(snapRoof([150, 60, 50])).toBe("Barn red");
+    pureExpect(snapRoof([120, 95, 70])).toBe("Brown");
+    // (on a dark photo, a roof as light as the site's middle roof is a mid gray)
+    pureExpect(snapRoof([60, 60, 60], 26)).toBe("Weathered gray");
   });
 });
 

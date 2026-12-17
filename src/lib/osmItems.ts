@@ -159,3 +159,44 @@ export const notATree = (items: CanvasItem[], unitsPerFoot: number) => {
   const posts = items.filter(i => i.type === "pole").map(i => ({ x: i.x, y: i.y }));
   return (p: P) => surfaces.some(pts => pointInPolygonXY(p, pts)) || posts.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= 10 * unitsPerFoot);
 };
+
+/** Where a house's front door is (GlideLine's dressBuilding): the middle of the wall that faces the
+ * nearest road or sidewalk (else the driveway), in the house's own frame; null with none mapped near. */
+export const frontDoorAt = (b: { x: number; y: number; rotation: number; points?: P[] }, mapped: CanvasItem[], unitsPerFoot: number): P | null => {
+  const outline = b.points ?? [];
+  if (outline.length < 3) return null;
+  const a = (b.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const toWorld = (p: P) => ({ x: b.x + p.x * cos - p.y * sin, y: b.y + p.x * sin + p.y * cos });
+  const lines = (kinds: string[]) => (mapped.filter(i => i.type === "paving" && kinds.includes((i as PavingItem).kind)) as PavingItem[])
+    .map(pv => { const r = (pv.rotation * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return (pv.path ?? []).map(p => ({ x: pv.x + p.x * c - p.y * s, y: pv.y + p.x * s + p.y * c })); })
+    .filter(l => l.length > 1);
+  const nearestOn = (p: P, ls: P[][]) => {
+    let best: P | null = null, d = Infinity;
+    for (const l of ls) for (let k = 1; k < l.length; k++) {
+      const u = l[k - 1], v = l[k], dx = v.x - u.x, dy = v.y - u.y, t = Math.max(0, Math.min(1, ((p.x - u.x) * dx + (p.y - u.y) * dy) / (dx * dx + dy * dy || 1)));
+      const q = { x: u.x + dx * t, y: u.y + dy * t }, e = Math.hypot(q.x - p.x, q.y - p.y);
+      if (e < d) { d = e; best = q; }
+    }
+    return best ? { at: best, d } : null;
+  };
+  const area = outline.reduce((s, p, i) => { const q = outline[(i + 1) % outline.length]; return s + p.x * q.y - q.x * p.y; }, 0);
+  for (const kinds of [["road", "walkway"], ["driveway"]]) {
+    const ls = lines(kinds);
+    if (!ls.length) continue;
+    let best: { mid: P; d: number } | null = null;
+    outline.forEach((p, i) => {
+      const q = outline[(i + 1) % outline.length], len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (len < 6 * unitsPerFoot) return;
+      const midL = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, mid = toWorld(midL);
+      // (the wall's outward side, in the world)
+      const nx = (q.y - p.y) / len, ny = -(q.x - p.x) / len, s = area > 0 ? 1 : -1;
+      const out = { x: (nx * s) * cos - (ny * s) * sin, y: (nx * s) * sin + (ny * s) * cos };
+      const n = nearestOn(mid, ls);
+      if (!n || n.d > 250 * unitsPerFoot) return;
+      if ((n.at.x - mid.x) * out.x + (n.at.y - mid.y) * out.y <= 0) return;
+      if (!best || n.d < best.d) best = { mid: midL, d: n.d };
+    });
+    if (best) return (best as { mid: P }).mid;
+  }
+  return null;
+};

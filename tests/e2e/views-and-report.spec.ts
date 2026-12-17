@@ -142,6 +142,11 @@ test.describe("3D, camera views and report", () => {
     await expect.poll(look, { timeout: 15_000 }).toMatchObject({ walls: "brick.jpg", roof: "roofmetal.jpg" });
     const [after] = await itemsOfType(page, "building");
     expect([after.siding, after.roofing]).toEqual(["brick", "metal"]);
+    // The roof's color (GlideLine's roof colors; an imported one's is read from the photo)
+    await page.getByTestId("building-roof-color").getByRole("button", { name: "Roof color: Barn red" }).click();
+    await expect.poll(async () => (await itemsOfType(page, "building"))[0].roofColor).toBe("#7f2a24");
+    await page.getByTestId("building-roof-color").getByRole("button", { name: "Natural" }).click();
+    await expect.poll(async () => (await itemsOfType(page, "building"))[0].roofColor).toBeUndefined();
   });
 
   test("the camera view is a window you can move and resize; it starts centered", async ({ page }) => {

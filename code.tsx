@@ -77,7 +77,8 @@ import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImage
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchOsmFeatures, type OsmFeature } from "./src/lib/geo/osm";
-import { notATree, osmItems } from "./src/lib/osmItems";
+import { frontDoorAt, notATree, osmItems } from "./src/lib/osmItems";
+import { ROOF_COLORS, roofColorsFromPhoto } from "./src/lib/roofColors";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
 import { PlaceSuggestion, fetchPlaceSuggestions, resolveSiteLocation } from "./src/lib/geo/geocode";
@@ -1369,6 +1370,9 @@ export default function SecurityPlanner() {
               const outline = await photoOutlineFor(b, unitsPerFoot).catch(() => null);
               if (outline) Object.assign(b, reshapeKeepingRotation(b, outline));
             }
+            // Each roof's color read from the photo (GlideLine's), where the photo shows it clearly
+            const colors = await roofColorsFromPhoto(newBuildings.map(b => ({ id: b.id, points: buildingWorldPoints(b) })), importedImage, area, unitsPerFoot).catch(() => new Map<string, string>());
+            newBuildings.forEach(b => { const c = colors.get(b.id); if (c) b.roofColor = c; });
           }
           setItems(prev => {
             // Re-import: keep identity and user edits (height, name, color) of buildings that are still
@@ -1380,7 +1384,7 @@ export default function SecurityPlanner() {
               const match = oldImported.find(ob => !used.has(ob.id) && pointInPolygonXY({ x: ob.x, y: ob.y }, worldPoly));
               if (!match) return nb;
               used.add(match.id);
-              return { ...nb, id: match.id, wallHeight: match.wallHeight ?? nb.wallHeight, label: match.label || nb.label, color: match.color, mine: match.mine ?? nb.mine, roofType: match.roofType ?? nb.roofType };
+              return { ...nb, id: match.id, wallHeight: match.wallHeight ?? nb.wallHeight, label: match.label || nb.label, color: match.color, mine: match.mine ?? nb.mine, roofType: match.roofType ?? nb.roofType, roofColor: match.roofColor ?? nb.roofColor };
             });
             const keptIds = new Set(merged.map(b => b.id));
             const rest = prev
@@ -1477,6 +1481,21 @@ export default function SecurityPlanner() {
           const free = notATree(mapped, unitsPerFoot);
           const gone = [...measuredTrees, ...(found?.trees ?? [])].filter(t => free(t)).map(t => t.id);
           setItems(prev => [...prev.filter(i => !((i.type === "paving" || i.type === "tree" || i.type === "pole") && (i as PavingItem | TreeItem | PoleItem).importSource === "osm") && !gone.includes(i.id)), ...mapped]);
+          // Your house's front door on the wall that faces the street (GlideLine's), drawn as a real
+          // door and so a spot to protect; only where you haven't placed its doors and windows
+          // (a door spot just outside that wall: drawn there as a door, and a spot to protect)
+          let doorSaid = "";
+          const home = (now.filter(i => i.type === "building") as BuildingItem[]).find(b => b.mine && !b.openings);
+          const door = home ? frontDoorAt(home, mapped, unitsPerFoot) : null;
+          const hasDoor = now.some(i => i.type === "target" && (i as TargetItem).kind === "door");
+          if (home && door && !hasDoor) {
+            const a = (home.rotation * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+            const local = buildingLocalPoints(home), cx = local.reduce((t, p) => t + p.x, 0) / local.length, cy = local.reduce((t, p) => t + p.y, 0) / local.length;
+            const len = Math.hypot(door.x - cx, door.y - cy) || 1, out = { x: door.x + ((door.x - cx) / len) * 4 * unitsPerFoot, y: door.y + ((door.y - cy) / len) * 4 * unitsPerFoot };
+            const spot = createItem("target", home.x + out.x * c - out.y * sn, home.y + out.x * sn + out.y * c, { unitsPerFoot, targetKind: "door", targetIndex: 0 }) as TargetItem;
+            setItems(prev => [...prev, { ...spot, label: "Front door" }]);
+            doorSaid = " Marked the front door, on the wall facing the street.";
+          }
           if (gone.length && importTreesCars) {
             const left = measuredTrees.length + (found?.trees.length ?? 0) - gone.length;
             row("trees", { value: left.toLocaleString() });
@@ -1486,6 +1505,7 @@ export default function SecurityPlanner() {
           const said = [c.roads && `${c.roads} road${c.roads === 1 ? "" : "s"}`, c.driveways && `${c.driveways} driveway${c.driveways === 1 ? "" : "s"}`, c.paths && `${c.paths} sidewalk${c.paths === 1 ? "" : "s"} or path${c.paths === 1 ? "" : "s"}`, c.parking && `${c.parking} parking lot${c.parking === 1 ? "" : "s"}`, c.water && `${c.water} water`, c.fences && `${c.fences} fence${c.fences === 1 ? "" : "s"} or hedge${c.fences === 1 ? "" : "s"}`, c.trees && `${c.trees} mapped tree${c.trees === 1 ? "" : "s"}`, c.lights && `${c.lights} street light${c.lights === 1 ? "" : "s"} or pole${c.lights === 1 ? "" : "s"}`].filter(Boolean) as string[];
           row("osm", mapped.length ? { state: "done", value: mapped.length.toLocaleString(), source: said.join(", ") } : { state: "not-here", source: "nothing mapped here" });
           if (said.length) objectsText += ` Brought in ${said.join(", ")} from OpenStreetMap.`;
+          objectsText += doorSaid;
         }
       }
 
@@ -6874,6 +6894,17 @@ export default function SecurityPlanner() {
                                       </button>
                                     );
                                   })}
+                                </div>
+                                {/* (GlideLine's roof colors; an imported roof's is read from the photo) */}
+                                <div className="text-[11px] font-semibold text-slate-300 flex justify-between"><span>Roof color</span><span className="font-normal text-slate-400">{ROOF_COLORS.find(sw => sw.color === b.roofColor)?.name ?? "As the roofing"}</span></div>
+                                <div className="flex flex-wrap gap-1" role="group" aria-label="Roof color" data-testid="building-roof-color">
+                                  <button type="button" aria-pressed={!b.roofColor} title="As the roofing" onClick={() => { updateItem(b.id, { roofColor: undefined } as Partial<BuildingItem>); setTimeout(() => saveHistory(), 50); }}
+                                    className={`h-6 px-1.5 rounded text-[10px] font-semibold border ${!b.roofColor ? "border-emerald-400 text-emerald-100" : "border-white/15 text-slate-300"}`}>Natural</button>
+                                  {ROOF_COLORS.map(sw => (
+                                    <button key={sw.name} type="button" aria-pressed={b.roofColor === sw.color} title={sw.name} aria-label={`Roof color: ${sw.name}`}
+                                      onClick={() => { updateItem(b.id, { roofColor: sw.color } as Partial<BuildingItem>); setTimeout(() => saveHistory(), 50); }}
+                                      className={`w-6 h-6 rounded border-2 ${b.roofColor === sw.color ? "border-emerald-400" : "border-black/40"}`} style={{ background: sw.color }} />
+                                  ))}
                                 </div>
                               </>
                             )}

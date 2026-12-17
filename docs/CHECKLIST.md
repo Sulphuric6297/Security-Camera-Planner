@@ -105,7 +105,7 @@ Import and data:
 - [ ] Traced buildings from Overture Maps (`geo/buildings.ts` `allBuildings`): sheds, garages, and
       sites outside the US
 - [ ] Roof colors from the photo, building type, and the front door toward the street
-      (`geo/roofColors.ts`, `buildingParts.ts`)
+      (`geo/roofColors.ts`, `buildingParts.ts`) — roof colors (and a roof color picker) and the front door built, in PR #3; building type left to the mapped tags
 - [ ] No trees on roads, paving or water, and lamp posts and poles not taken for trees
       (`treeFree.ts`, `lampLike`, `postsAmong`) — built, in PR #3
 - [ ] Photo choices with their dates and seasons, and near-infrared for finding trees and water
