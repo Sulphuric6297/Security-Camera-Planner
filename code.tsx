@@ -5282,6 +5282,7 @@ export default function SecurityPlanner() {
       <AppHeader
         className={narrow ? "absolute top-0 left-0 right-0" : "absolute top-2.5 left-2.5 right-2.5"}
         floating={!narrow}
+        showViews={!!povCamId}
         status={(() => {
           const spots = targetResults.size, met = [...targetResults.values()].filter(r => r.met).length;
           if (!spots) return items.some(i => i.type === "camera") ? { text: "No spots marked", tone: "none" as const, onClick: () => { setPovCamId(null); handleWorkflowStep("cameras"); setMode("add-target"); } } : null;

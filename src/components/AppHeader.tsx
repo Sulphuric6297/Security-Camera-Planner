@@ -62,6 +62,8 @@ type Props = {
   className?: string;
   /** A computer's: a floating bar in the frame (GlideLine's), the view switch on the map instead. */
   floating?: boolean;
+  /** The view switch here all the same (looking through a camera: the map's own is hidden). */
+  showViews?: boolean;
   /** How the plan stands, in a chip (GlideLine's "No problems"): the spots the cameras cover. */
   status?: { text: string; tone: "ok" | "warn" | "none"; onClick: () => void } | null;
 };
@@ -249,7 +251,7 @@ export function AppHeader(props: Props) {
 
       {/* Views + actions */}
       <div className="flex items-center gap-2 shrink-0">
-        {!props.floating && <div className="flex items-center rounded-lg border border-white/10 bg-white/5 p-0.5" role="tablist" aria-label="View">
+        {(!props.floating || props.showViews) && <div className="flex items-center rounded-lg border border-white/10 bg-white/5 p-0.5" role="tablist" aria-label="View">
           {([
             { id: "plan", label: "2D", title: "Plan view (2)" },
             { id: "iso3d", label: "3D", title: "3D view (3)" },

@@ -83,11 +83,12 @@ test.describe("looking through a camera", () => {
     await page.keyboard.press("Enter");
     const look = page.getByTestId("camera-look");
     await expect(look).toBeVisible();
-    // Side panels step aside: the camera's picture gets the whole window
+    // Side panels step aside: the camera's picture gets the whole map card (10 px in from the
+    // window's edges: GlideLine's frame)
     await expect(page.getByRole("complementary", { name: "Steps panel" })).toHaveCount(0);
     await expect(page.getByLabel("Inspector")).toBeHidden();
     const full = (await look.boundingBox())!;
-    expect(full.width).toBeGreaterThan(window.width - 4);
+    expect(full.width).toBeGreaterThan(window.width - 24);
     // Settings slides the camera's panel in; changing the lens there changes the picture
     await page.getByRole("button", { name: "Settings" }).click();
     await expect(page.getByLabel("Inspector")).toBeVisible();

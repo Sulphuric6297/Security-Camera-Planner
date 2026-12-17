@@ -164,12 +164,16 @@ test.describe("3D, camera views and report", () => {
 
     // Drag it by the title bar
     const bar = (await win.getByTestId("window-titlebar").boundingBox())!;
-    await drag(page, { x: bar.x + 60, y: bar.y + bar.height / 2 }, { x: bar.x - 140, y: bar.y + bar.height / 2 - 200 });
+    // (100 px left: well clear of the map card's edge, where it would snap flush)
+    await drag(page, { x: bar.x + 60, y: bar.y + bar.height / 2 }, { x: bar.x - 40, y: bar.y + bar.height / 2 - 200 });
     const moved = (await win.boundingBox())!;
-    expect(moved.x).toBeCloseTo(box.x - 200, -1);
+    expect(moved.x).toBeCloseTo(box.x - 100, -1);
     expect(moved.y).toBeCloseTo(box.y - 200, -1);
 
-    // Resize from the corner; the picture gets bigger too
+    // Resize from the corner; the picture gets bigger too (once it has settled: let go near an
+    // edge, it slides flush against it)
+    let last = -1;
+    await expect.poll(async () => { const x = (await win.boundingBox())!.x; const still = Math.abs(x - last) < 0.5; last = x; return still; }, { intervals: [200] }).toBe(true);
     const grip = (await win.getByTestId("window-resize").boundingBox())!;
     await drag(page, { x: grip.x + 8, y: grip.y + 8 }, { x: grip.x + 128, y: grip.y + 8 });
     expect((await win.boundingBox())!.width).toBeCloseTo(box.width + 120, -1);
