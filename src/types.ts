@@ -1,6 +1,6 @@
 // --- Types ---
 
-export type ToolMode = "select" | "add-camera" | "add-building" | "add-tree" | "add-parking" | "add-label" | "trace-building" | "add-target" | "measure" | "add-recorder" | "add-open-part" | "add-opening" | "add-wing" | "add-paving";
+export type ToolMode = "select" | "add-camera" | "add-building" | "add-tree" | "add-parking" | "add-label" | "trace-building" | "add-target" | "measure" | "add-recorder" | "add-open-part" | "add-opening" | "add-wing" | "add-paving" | "add-fence";
 export type InteractionType = "move" | "rotate" | "fov" | "range" | "resize-image" | "move-label" | "vertex" | null;
 export type BuildingLabelDefaults = {
   fontFamily: string;
@@ -244,7 +244,10 @@ export interface ImageItem extends BaseItem {
 
 
 
-export type PavingKind = "driveway" | "walkway" | "patio";
+export type PavingKind = "driveway" | "walkway" | "patio" | "fence";
+/** How a fence is built: posts and rails (see-through), solid boards (a privacy fence), chain link
+ * (see-through), or a stone/block wall. */
+export type FenceStyle = "rail" | "boards" | "chain" | "wall";
 /** A building's walls: the photographed siding they're covered in (three/buildingLook). */
 export type SidingKind = "lap" | "board" | "brick" | "stone" | "stucco" | "metal";
 /** A building's roof covering (three/buildingLook). */
@@ -265,6 +268,10 @@ export interface PavingItem extends BaseItem {
    * free shape reshaped by its corners. */
   path?: { x: number; y: number }[];
   pathWidth?: number;
+  /** A fence (kind "fence"): how it's built, and how tall it is (ft). Solid ones (boards, a wall)
+   * block cameras' views below their top; rails and chain link don't. */
+  fenceStyle?: FenceStyle;
+  fenceHeight?: number;
 }
 
 /** A spot the user wants covered (a door, gate, driveway...) and how much detail they need there. */

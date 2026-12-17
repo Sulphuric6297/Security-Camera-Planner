@@ -527,3 +527,29 @@ test("house materials", async ({ page }) => {
   await page.waitForTimeout(1500);
   await shot(page, "73-house-pov");
 });
+
+test("fences", async ({ page }) => {
+  // A privacy fence, a chain-link fence and a stone wall across a camera's view
+  await placeWithKey(page, "c", 0.5, 0.7);
+  await page.keyboard.press("Escape");
+  const [cam] = await itemsOfType(page, "camera");
+  await page.evaluate(cam => {
+    const s = (window as any).__scpProject();
+    const line = (id: string, style: string, h: number, dx: number, y0: number, y1: number) => ({ id, type: "paving", kind: "fence", surface: "concrete", label: "Fence", x: cam.x, y: cam.y, rotation: 0, fenceStyle: style, fenceHeight: h, path: [{ x: dx, y: y0 }, { x: dx + 6, y: (y0 + y1) / 2 }, { x: dx, y: y1 }], pathWidth: 0.5, width: 6, height: Math.abs(y1 - y0), points: [{ x: dx - 0.25, y: y0 }, { x: dx + 0.25, y: y0 }, { x: dx + 0.25, y: y1 }, { x: dx - 0.25, y: y1 }] });
+    s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, rotation: -90, pitch: -6, height: 7, mount: { type: "free", height: 7 } } : i)),
+      { ...line("privacy", "boards", 6, 0, 0, 0), path: [{ x: -40, y: -30 }, { x: -8, y: -32 }], points: undefined, width: 32, height: 1 },
+      { ...line("chain", "chain", 5, 0, 0, 0), path: [{ x: 6, y: -22 }, { x: 40, y: -26 }], points: undefined, width: 34, height: 1 },
+      { ...line("wall", "wall", 3, 0, 0, 0), path: [{ x: -30, y: -14 }, { x: -12, y: -12 }], points: undefined, width: 18, height: 1 }]);
+  }, cam);
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  await page.getByRole("button", { name: "Look through this camera" }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, "74-fences-pov");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (window as any).__scpSelect(null));
+  await page.keyboard.press("3");
+  await page.waitForTimeout(600);
+  await page.evaluate(cam => (window as any).__scpView.fitBounds({ minX: cam.x - 50, maxX: cam.x + 50, minY: cam.y - 45, maxY: cam.y + 10 }, { animate: false }), cam);
+  await page.waitForTimeout(1200);
+  await shot(page, "75-fences-3d");
+});

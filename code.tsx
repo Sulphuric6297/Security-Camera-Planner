@@ -36,7 +36,8 @@ import {
   Target,
   Sun,
   Route,
-  Shuffle
+  Shuffle,
+  Fence as FenceIcon
 } from "lucide-react";
 import GridLayoutBase from "react-grid-layout";
 // react-grid-layout v2 ships newer props than the bundled v1 type definitions describe.
@@ -65,7 +66,7 @@ import { CAMERA_WALL_SNAP_FT, COLORS, DEFAULT_BUILDING, DEFAULT_BUILDING_LABEL, 
 import { DEFAULT_RESOLUTION_WIDTH, LENS_PRESETS, RESOLUTION_PRESETS, DORI_LEVELS, doriLevelAt, getCameraAspectValue, getCameraHFov, getCameraResolution, getDoriDistances, getGroundCoverage, hFovForDensity, suggestPitchForDistance, vFovFromH } from "./src/lib/camera";
 import { BuildingCandidate, OsmBuilding, findBuildingCandidates } from "./src/lib/geo/buildings";
 import { shiftGeoPoints } from "./src/lib/geo/align";
-import { PAVING_KINDS, PAVING_SURFACES, TARGET_KINDS, VEHICLE_SIZES, createItem, isOwnBuilding, nextCameraIndex, migrateItems, scaledVehicle, vehicleDimensions, type NewItemKind, type VehicleType } from "./src/lib/items";
+import { FENCE_STYLES, PAVING_KINDS, PAVING_SURFACES, TARGET_KINDS, VEHICLE_SIZES, createItem, isOwnBuilding, nextCameraIndex, migrateItems, scaledVehicle, vehicleDimensions, type NewItemKind, type VehicleType } from "./src/lib/items";
 import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
@@ -90,9 +91,10 @@ import { SiteViewport } from "./src/viewport/SiteViewport";
 import type { SiteView } from "./src/viewport/SiteView";
 import type { ContextInfo, ViewCallbacks, ViewDoc, ViewTool } from "./src/viewport/types";
 import { planSvg } from "./src/lib/planSvg";
+import { fenceBlocker } from "./src/lib/fenceLine";
 import { SPECIES, specOf, speciesOfPreset } from "./src/three/ezShapes";
 import { ROOFING_SCAN, SIDING_SCAN, scanUrl } from "./src/three/buildingLook";
-import type { RoofingKind, SidingKind } from "./src/types";
+import type { FenceStyle, RoofingKind, SidingKind } from "./src/types";
 
 /** What a building's walls and roof can be covered in (photographed, three/buildingLook). */
 const SIDING_CHOICES: { id: SidingKind; label: string }[] = [
@@ -1618,7 +1620,7 @@ export default function SecurityPlanner() {
   // Places a new item for the active tool at a plan position (shared by the 2D plan and 3D view).
   // Sizes come from src/lib/items.ts in real feet, so objects are in proportion on any map.
   const placeNewItemAt = (type: ToolMode, x: number, y: number) => {
-    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[type];
+    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving", "add-fence": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[type];
     if (!kind) return null;
     // One recorder per plan: placing it again moves it.
     const existingRecorder = kind === "recorder" ? itemsRef.current.find(i => i.type === "recorder") : undefined;
@@ -1636,7 +1638,7 @@ export default function SecurityPlanner() {
       treeType: toolDefaults.treeType,
       vehicleType: toolDefaults.vehicleType,
       targetKind: toolDefaults.targetKind,
-      pavingKind: toolDefaults.pavingKind
+      pavingKind: type === "add-fence" ? "fence" : toolDefaults.pavingKind
     });
 
     if (newItem.type === "camera" && lastCameraSettingsRef.current) {
@@ -3081,7 +3083,7 @@ export default function SecurityPlanner() {
 
       // Single-key tools (shown in the toolbar tooltips)
       if (!mod && !event.altKey) {
-        const toolKeys: Record<string, ToolMode> = { v: "select", c: "add-camera", b: "add-building", r: "trace-building", t: "add-tree", p: "add-parking", w: "add-paving", l: "add-label", m: "add-target", d: "measure" };
+        const toolKeys: Record<string, ToolMode> = { v: "select", c: "add-camera", b: "add-building", r: "trace-building", t: "add-tree", p: "add-parking", w: "add-paving", e: "add-fence", l: "add-label", m: "add-target", d: "measure" };
         const tool = toolKeys[event.key.toLowerCase()];
         if (tool) {
           event.preventDefault();
@@ -3385,6 +3387,7 @@ export default function SecurityPlanner() {
       { mode: "add-tree", icon: Trees, label: "Add tree", key: "T" },
       { mode: "add-parking", icon: Car, label: "Add vehicle", key: "P" },
       { mode: "add-paving", icon: Route, label: "Add a driveway, walkway or patio", key: "W" },
+      { mode: "add-fence", icon: FenceIcon, label: "Add a fence or wall", key: "E" },
       { mode: "add-label", icon: Type, label: "Add text", key: "L" },
       { mode: "measure", icon: Ruler, label: "Measure a distance", key: "D" }
     ];
@@ -3472,6 +3475,10 @@ export default function SecurityPlanner() {
         const t = item as TreeItem;
         const h = (t.height ?? 30) / upf;
         obstacles.push({ kind: "tree", id: t.id, x: t.x, y: t.y, radius: t.radius * (t.width ?? 1), bottomFt: h * 0.3, topFt: h });
+      } else if (item.type === "paving" && (item as PavingItem).kind === "fence") {
+        // A privacy fence or a wall blocks below its top; rails and chain link don't
+        const f = fenceBlocker(item as PavingItem);
+        if (f) obstacles.push(f);
       }
     });
     return { cameras, obstacles, upf };
@@ -3742,9 +3749,9 @@ export default function SecurityPlanner() {
 
   // A sample of what a click would place, for the preview under the cursor.
   const placePreview = useMemo(() => {
-    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[mode];
+    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving", "add-fence": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[mode];
     if (!kind) return null;
-    return createItem(kind, 0, 0, { unitsPerFoot: planGeoRef?.unitsPerFoot ?? 1, ...toolDefaults });
+    return createItem(kind, 0, 0, { unitsPerFoot: planGeoRef?.unitsPerFoot ?? 1, ...toolDefaults, ...(mode === "add-fence" ? { pavingKind: "fence" as const } : {}) });
   }, [mode, toolDefaults, planGeoRef]);
 
   // Woods brush: plants trees inside the brush (a natural mix of sizes, spaced like a real wood,
@@ -3946,6 +3953,7 @@ export default function SecurityPlanner() {
       entries.push({ label: "Tree", run: place("add-tree") });
       entries.push({ label: "Car", run: place("add-parking") });
       entries.push({ label: "Driveway or walkway", run: place("add-paving") });
+      entries.push({ label: "Fence or wall", run: place("add-fence") });
       entries.push({ label: "Spot to protect (door, gate, driveway)", run: place("add-target") });
     }
     if (!entries.length) return null;
@@ -4410,6 +4418,7 @@ export default function SecurityPlanner() {
       case "add-tree": return "Click to place a tree";
       case "add-parking": return "Click to place a vehicle";
       case "add-paving": return "Click to place it, then drag its corners to fit";
+      case "add-fence": return "Click to place a fence, then drag its dots to bend it along your yard";
       case "add-label": return "Click to add a text label";
       case "add-target": return "Click a door, gate or driveway you want covered · Esc to cancel";
       case "add-recorder": return "Click where the recorder (NVR) goes, such as a closet or garage · Esc to cancel";
@@ -6415,12 +6424,41 @@ export default function SecurityPlanner() {
               {selectedItem.type === "paving" && (() => {
                 const pv = selectedItem as PavingItem;
                 const choice = (on: boolean) => `px-2 py-1.5 text-xs rounded transition-colors ${on ? "bg-blue-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`;
+                if (pv.kind === "fence") {
+                  const style = pv.fenceStyle ?? "boards";
+                  const heightFt = pv.fenceHeight ?? FENCE_STYLES[style].heightFt;
+                  return (
+                    <div className={panelSectionLoose}>
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold text-slate-400 uppercase">Kind</label>
+                        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Fence kind" data-testid="fence-style">
+                          {(Object.keys(FENCE_STYLES) as FenceStyle[]).map(k => (
+                            <button key={k} aria-pressed={style === k}
+                              onClick={() => { updateItem(pv.id, { fenceStyle: k, fenceHeight: FENCE_STYLES[k].heightFt } as Partial<PavingItem>); setTimeout(() => saveHistory(), 50); }}
+                              className={choice(style === k)}>
+                              {FENCE_STYLES[k].label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-slate-400">{FENCE_STYLES[style].solid ? "Cameras can't see through it." : "Cameras see through it."}</p>
+                      </div>
+                      <label className="block space-y-2">
+                        <span className="text-xs font-semibold text-slate-400 uppercase flex justify-between"><span>Height</span><span>{heightFt} ft</span></span>
+                        <input type="range" min={2} max={12} step={0.5} value={heightFt}
+                          onChange={e => updateItem(pv.id, { fenceHeight: Number(e.target.value) } as Partial<PavingItem>)}
+                          onPointerUp={() => setTimeout(() => saveHistory(), 50)}
+                          className="w-full accent-emerald-500" aria-label="Fence height in feet" />
+                      </label>
+                      <p className="text-[11px] text-slate-400">Drag its dots to bend it; drag the middle of a stretch to add a bend.</p>
+                    </div>
+                  );
+                }
                 return (
                   <div className={panelSectionLoose}>
                     <div className="space-y-2">
                       <label className="text-xs font-semibold text-slate-400 uppercase">What is it?</label>
                       <div className="grid grid-cols-3 gap-1" role="group" aria-label="Paving kind">
-                        {(Object.keys(PAVING_KINDS) as PavingKind[]).map(k => (
+                        {(Object.keys(PAVING_KINDS) as PavingKind[]).filter(k => k !== "fence").map(k => (
                           <button
                             key={k}
                             aria-pressed={pv.kind === k}

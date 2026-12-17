@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
 import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
+import { createBlockWall, createFence } from "./fences";
 
 type P = { x: number; y: number };
 
@@ -108,7 +109,25 @@ const surfaceTexture = (surface: PavingSurface) => {
  * The paving as a mesh in plan/world coordinates (place it at the origin): its outline cut along
  * the terrain grid (`grid`, the size of a terrain cell) with every corner at the ground's height.
  */
+/** A fence or wall along its line (in plan units, place it at the origin): GlideLine's built fences,
+ * made in feet and scaled. */
+const createFenceModel = (item: PavingItem, groundAt: (x: number, y: number) => number, upf: number) => {
+  const a = (item.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  // (its line in plan feet)
+  const line = (item.path ?? []).map(p => ({ x: (item.x + p.x * cos - p.y * sin) / upf, y: (item.y + p.x * sin + p.y * cos) / upf }));
+  const style = item.fenceStyle ?? "boards";
+  const h = item.fenceHeight ?? 6;
+  const feetGround = (x: number, y: number) => groundAt(x * upf, y * upf) / upf;
+  const model = style === "wall" ? createBlockWall(line, feetGround, 1.2, h) : createFence(line, feetGround, h, style);
+  model.scale.setScalar(upf);
+  const group = new THREE.Group();
+  group.add(model);
+  group.name = "fence";
+  return group;
+};
+
 export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms) => {
+  if (item.kind === "fence") return createFenceModel(item, groundAt, unitsPerFoot);
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);

@@ -34,7 +34,7 @@ import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
 import { softenShadows } from "../three/softShadows";
-import { onLookLoaded } from "../three/buildingLook";
+import { onPartLoaded } from "../three/fences";
 import { Grass, type GrassQuality } from "../three/grass";
 import { grassMaps, grassTerrain } from "./grassMaps";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
@@ -366,7 +366,7 @@ export class SiteView {
     }));
 
     // A wall's or roof's photographed scan came in: draw again with it
-    this.disposers.push(onLookLoaded(() => { this.shadowsDirty = true; this.invalidate(true); }));
+    this.disposers.push(onPartLoaded(() => { this.shadowsDirty = true; this.invalidate(true); }));
     // The tree grower loaded: grow the real trees in place of the hand-built ones standing in
     let live = true;
     this.disposers.push(() => { live = false; });
@@ -1330,7 +1330,7 @@ export class SiteView {
       case "parking": return `${getCarSignature(item as ParkingItem)}|${vehicleModelsVersion()}`;
       case "paving": {
         const pv = item as PavingItem;
-        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot]);
+        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
       }
       case "camera": return `${(item as CameraItem).color}|${doc.unitsPerFoot}`;
       case "image": return `${(item as ImageItem).src.length}|${(item as ImageItem).src.slice(-32)}|${(item as ImageItem).width}|${(item as ImageItem).height}`;
