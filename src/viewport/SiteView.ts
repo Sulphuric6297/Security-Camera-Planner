@@ -33,6 +33,7 @@ import { create3dCar, getCarSignature, resolveVehicleType } from "../three/model
 import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
+import { softenShadows } from "../three/softShadows";
 import { Grass, type GrassQuality } from "../three/grass";
 import { grassMaps, grassTerrain } from "./grassMaps";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
@@ -58,6 +59,12 @@ const DEFAULT_TILT = 52 * DEG;
 const MAX_TILT = 74 * DEG;
 const SELECT = 0x10b981;
 const SKY_HAZE = "#d6e2ea";
+/** How wide shadows' soft edges are, in texels of the shadow picture (three/softShadows). */
+const SHADOW_SOFT = 3;
+/** How much the sky itself lights things, once its photo is in (its picture as the environment:
+ * blue from above, the ground's color from below). A studio's even light, before it, lit every
+ * side as brightly and washed the shade out of light surfaces. */
+const SKY_FILL = 0.55;
 
 type Drag = { move: (e: PointerEvent) => void; end: (e: PointerEvent) => void };
 type Handle = {
@@ -176,7 +183,9 @@ export class SiteView {
   private photoSky = new PhotoSky(typeof window !== "undefined" && window.innerWidth * (window.devicePixelRatio || 1) > 1400, () => {
     const m = this.photoSky.mesh;
     if (m && !m.parent) this.scene.add(m);
-    this.invalidate();
+    this.skyEnvKey = "";
+    this.updateSkyEnv();
+    this.invalidate(true);
   });
   /** Grass blades on the lawns near the eye (three/grass, in feet: its group is scaled to plan units). */
   private grass = new Grass();
@@ -185,6 +194,9 @@ export class SiteView {
   private software = false;
   private grassKey = "";
   private grassTerrainRef: unknown = null;
+  /** The sky's light (its photo as an environment map), made again when the sun moves. */
+  private skyEnv: THREE.WebGLRenderTarget | null = null;
+  private skyEnvKey = "";
   /** Whether the last camera picture had the photographed sky (for tests). */
   private skyShown = false;
   photoSkyShown() { return this.skyShown; }
@@ -206,6 +218,8 @@ export class SiteView {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // (soft shadow edges with no checkerboard, the same on every device: GlideLine's filter)
+    softenShadows(typeof window !== "undefined" && Math.min(window.innerWidth, window.innerHeight) < 600);
     this.renderer.shadowMap.autoUpdate = false;
     const canvas = this.renderer.domElement;
     canvas.style.position = "absolute";
@@ -283,6 +297,7 @@ export class SiteView {
     this.scene.add(this.irLight, this.irLight.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.radius = SHADOW_SOFT;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
@@ -977,6 +992,7 @@ export class SiteView {
     this.endDragListeners?.();
     this.controls.dispose();
     this.photoSky.dispose();
+    this.skyEnv?.dispose();
     this.grass.dispose();
     this.ground.dispose();
     disposeObjectDeep(this.scene);
@@ -1089,6 +1105,9 @@ export class SiteView {
       this.skyDir.set(Math.sin(az) * Math.cos(real), Math.sin(real), -Math.cos(az) * Math.cos(real));
       strength = doc.sun.altitude <= 0 ? 0.08 : Math.min(1, 0.35 + doc.sun.altitude / 25);
     }
+    // (the sky's photo for this sun: it lights the scene too, see updateSkyEnv)
+    this.photoSky.update(this.skyDir);
+    this.updateSkyEnv();
     this.sun.intensity = SUN_INTENSITY * strength;
     this.hemi.intensity = HEMI_INTENSITY * (0.45 + 0.55 * Math.min(1, strength * 1.2));
     this.sun.position.copy(center).add(dir.multiplyScalar(span * 1.5));
@@ -1177,6 +1196,41 @@ export class SiteView {
 
   private upf() {
     return this.doc?.unitsPerFoot ?? 1;
+  }
+
+  /**
+   * The photographed sky as the scene's light from all round (an environment map): the sky's blue
+   * from above, the ground's color from below. Till the photo is in (and at night) the studio
+   * light stays.
+   */
+  private updateSkyEnv() {
+    const ready = this.photoSky.ready();
+    const key = ready ? `${this.photoSky.name}|${this.photoSky.mesh!.rotation.y.toFixed(3)}|${this.photoTone().getHexString()}` : "";
+    if (key === this.skyEnvKey) return;
+    this.skyEnvKey = key;
+    if (!ready) {
+      this.scene.environment = this.env;
+      this.scene.environmentIntensity = 1;
+      return;
+    }
+    const scene = new THREE.Scene();
+    const sky = this.photoSky.mesh!;
+    const photo = new THREE.Mesh(sky.geometry, sky.material);
+    photo.rotation.copy(sky.rotation);
+    photo.scale.setScalar(900);
+    scene.add(photo);
+    // (the ground below the horizon: its own color, as it bounces the light back up)
+    const below = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.photoTone(), side: THREE.BackSide }));
+    scene.add(below);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const rt = pmrem.fromScene(scene, 0, 1, 3000);
+    pmrem.dispose();
+    below.geometry.dispose();
+    (below.material as THREE.Material).dispose();
+    this.skyEnv?.dispose();
+    this.skyEnv = rt;
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = SKY_FILL;
   }
 
   /** How much grass to draw now: as set, or automatically (none without a graphics card); none

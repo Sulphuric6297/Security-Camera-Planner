@@ -37,12 +37,14 @@ in the browser (before/after screenshots), the full suite run by CI on the pull 
 - [x] Grass blades on the lawns near the eye (on the photo's lawn and painted grass, never on
   paving or under buildings), with the Ground texture switch, automatic off without a graphics card.
 
-## Phase 3: light that matches the real place
+## Phase 3: light that matches the real place (done)
 
-- Sky light from the photographed sky (its picture as the environment), neutral tone mapping,
-  soft shadows (`three/softShadows.ts`), as GlideLine lights its scenes.
-- Quality that adapts to slow frames (fewer full-detail trees, less grass) and lighter defaults
-  on phones; nothing drawn while the view sits still.
+- [x] The photographed sky lights the scene (its picture as the environment, the ground's color
+  from below), in the 3D view and camera pictures alike, in place of a studio's even light.
+- [x] GlideLine's soft shadow edges (`three/softShadows.ts`), the same on every device.
+- Kept: ACES tone mapping and the sun's strength (the app's buildings and colors are tuned to them).
+- Moved to phase 6: quality that adapts to slow frames (this app draws only when something
+  changes; the heavy scenes are the ones with many trees).
 
 ## Phase 4: buildings that look like the real house
 

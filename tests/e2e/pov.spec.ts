@@ -38,6 +38,8 @@ test.describe("looking through a camera", () => {
     const sky = () => page.evaluate(() => (window as any).__scpThree().scene.getObjectByName("photo-sky")?.userData.sky ?? "");
     // (no site location: the usual high afternoon sun, so the midday sky)
     await expect.poll(sky, { timeout: 15_000 }).toBe("midday");
+    // ...and the sky lights the scene (its photo as the light from all round, not a studio's)
+    await expect.poll(() => page.evaluate(() => (window as any).__scpThree().scene.environmentIntensity)).toBeCloseTo(0.55, 2);
     // Midnight at a real place: the sun is down, no photographed sky
     await page.keyboard.press("Escape");
     await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
