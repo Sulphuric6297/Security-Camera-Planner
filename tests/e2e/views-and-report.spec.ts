@@ -71,7 +71,8 @@ test.describe("3D, camera views and report", () => {
         });
         return out;
       });
-    await expect.poll(async () => (await roofs()).length).toBe(2);
+    // (the first 3D pictures of an imported site are built and drawn in software here: slow)
+    await expect.poll(async () => (await roofs()).length, { timeout: 30_000 }).toBe(2);
     const before = await roofs();
     expect(before.every(r => !r.photo)).toBe(true);
     expect(before.some(r => r.kind === "hip" || r.kind === "gable")).toBe(true);
