@@ -98,7 +98,7 @@ From the full inventory of GlideLine against this app. In priority order; "out" 
 
 Import and data:
 - [ ] Reliable OpenStreetMap fetch: every server at once, OpenFreeMap vector tiles when all are busy
-      (`geo/osmFetch.ts`, `geo/vectorTiles.ts`), and downloads kept for the session (`geo/cache.ts`)
+      (`geo/osmFetch.ts`, `geo/vectorTiles.ts`), and downloads kept for the session (`geo/cache.ts`) — built for what's mapped round the home, in PR #3 (buildings' own lookup unchanged)
 - [ ] LiDAR ground as the terrain (`groundOnGrid`): berms and grade changes that block views — built, in PR #3 (where a survey covers the whole site)
 - [ ] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`) — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
 - [ ] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)

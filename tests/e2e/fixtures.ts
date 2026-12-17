@@ -308,6 +308,50 @@ const osmScene = () => {
   };
 };
 
+/** A tiny Mapbox Vector Tile written by hand (GlideLine's test's writer): layers of features, each
+ * its tags (key, value index pairs), type (2 line, 3 polygon) and geometry commands. */
+export const mvtTile = (layers: { name: string; keys: string[]; values: string[]; feats: { tags: number[]; type: number; geom: number[] }[] }[]) => {
+  const varint = (n: number) => { const out: number[] = []; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n = Math.floor(n / 128); } out.push(n); return out; };
+  const field = (num: number, type: number, body: number[]) => [...varint(num * 8 + type), ...(type === 2 ? varint(body.length) : []), ...body];
+  const str = (t: string) => [...new TextEncoder().encode(t)];
+  const packed = (nums: number[]) => nums.flatMap(varint);
+  return new Uint8Array(layers.flatMap(l => field(3, 2, [
+    ...field(1, 2, str(l.name)),
+    ...l.feats.flatMap(f => field(2, 2, [...field(2, 2, packed(f.tags)), ...field(3, 0, varint(f.type)), ...field(4, 2, packed(f.geom))])),
+    ...l.keys.flatMap(k => field(3, 2, str(k))),
+    ...l.values.flatMap(v => field(4, 2, field(1, 2, str(v)))),
+    ...field(5, 0, varint(4096))
+  ])));
+};
+/** Geometry commands for a tile: [command (1 move, 2 line), points] in tile units (0..4096). */
+export const mvtGeom = (cmds: [number, [number, number][]][]) => {
+  const zz = (n: number) => (n < 0 ? -n * 2 - 1 : n * 2);
+  const out: number[] = [];
+  let x = 0, y = 0;
+  for (const [cmd, pts] of cmds) {
+    out.push((pts.length << 3) | cmd);
+    for (const [px, py] of pts) { out.push(zz(px - x), zz(py - y)); x = px; y = py; }
+  }
+  return out;
+};
+
+/** Every Overpass server busy: what's mapped comes from OpenFreeMap's tiles, here one with a road
+ * across it 120 ft south of the test site's middle. */
+export async function withTilesOnly(page: Page) {
+  await page.route(/overpass/, route => (/highway/.test(decodeURIComponent(route.request().postData() ?? "")) ? route.abort() : route.fallback()));
+  const n = 2 ** 14, tx = ((SITE.lon + 180) / 360) * n, lr = (SITE.lat * Math.PI) / 180;
+  const tyF = ((1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2) * n;
+  // (120 ft south, in tile units: a tile is 2,446 m across at zoom 14 on the equator, times cos(lat))
+  const tileM = (40075016.686 / n) * Math.cos(lr), y = Math.round((tyF - Math.floor(tyF)) * 4096 + (120 / 3.28084 / tileM) * 4096);
+  const tile = mvtTile([{ name: "transportation", keys: ["class", "name"], values: ["minor", "Tile Road"], feats: [{ tags: [0, 0, 1, 1], type: 2, geom: mvtGeom([[1, [[0, y]]], [2, [[4096, y]]]]) }] }]);
+  await page.route(/tiles\.openfreemap\.org\/planet$/, route => route.fulfill(json({ tiles: ["https://tiles.openfreemap.org/planet/t/{z}/{x}/{y}.pbf"] })));
+  await page.route(/tiles\.openfreemap\.org\/planet\/t\/14\/(\d+)\/(\d+)\.pbf/, route => {
+    const [, x, ty] = route.request().url().match(/\/14\/(\d+)\/(\d+)\.pbf/)!.map(Number);
+    if (x !== Math.floor(tx) || ty !== Math.floor(tyF)) return route.fulfill({ status: 204, headers: cors, body: "" });
+    return route.fulfill({ status: 200, headers: { "content-type": "application/x-protobuf", ...cors }, body: Buffer.from(tile) });
+  });
+}
+
 /** Serves the made-up neighborhood (OSM_SCENE) to the import's OpenStreetMap query. */
 export async function withOsm(page: Page) {
   await page.route(/overpass/, route => {

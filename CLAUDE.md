@@ -75,7 +75,7 @@ Useful commands:
 | Spec | Area |
 | --- | --- |
 | `smoke.spec.ts` | App loads, the error screen (what went wrong, Reload) instead of a blank page, onboarding, steps, 2D/3D/camera-wall views, tool and view shortcuts |
-| `import-site.spec.ts` | What's mapped around the home (roads, sidewalks, driveways, parking, water, fences, hedges, mapped trees and woods, street lights; cut at the site's edge, replaced on re-import, its switch, row and card line; `withOsm` serves a made-up neighborhood), mapped roof shapes and heights, no tree on a road, lot, walk or water or at a street light, the full-screen import: address search, the place chip and Search again, drawing or moving the area, what comes in (switches with their sources), building review, auto-aligning outlines to the photo + manual nudge, the checklist while it comes in, the card of what came in, imagery + elevation + building import, re-import (opens on the frame) and merge |
+| `import-site.spec.ts` | What's mapped around the home (roads, sidewalks, driveways, parking, water, fences, hedges, mapped trees and woods, street lights; cut at the site's edge, replaced on re-import, its switch, row and card line; `withOsm` serves a made-up neighborhood; `withTilesOnly` has every Overpass server busy and the map tiles answer), the vector tile reader,, mapped roof shapes and heights, no tree on a road, lot, walk or water or at a street light, the full-screen import: address search, the place chip and Search again, drawing or moving the area, what comes in (switches with their sources), building review, auto-aligning outlines to the photo + manual nudge, the checklist while it comes in, the card of what came in, imagery + elevation + building import, re-import (opens on the frame) and merge |
 | `plan-editing.spec.ts` | Placing every item type (top-down and tilted) at real size, vehicle types (all facing the same way, resized as a whole), dragging items, building corner/edge/height/rotate handles, unselected buildings pan instead of moving, undo/redo, duplicate, nudge, delete + Undo toast, map-style panning, wheel zoom never spins a turned view, vehicles shown as their real 3D model (length, paint) |
 | `camera.spec.ts` | Mounting advice (too high or steep for faces, doorbell height, tilted to the ground, facing a low sun; pure logic) and its one-click fix, aim handle sets rotation and tilt, field-of-view and range handles, dragging a camera onto a wall mounts it, lens/mount/resolution presets, DORI distances, wall mounting, building rotation |
 | `terrain.spec.ts` | Contours off by default and toggleable; sculpted terrain not overwritten by elevation; the brush works as fast at a low frame rate; Woods brush plants/clears trees, with Undo |
@@ -107,7 +107,7 @@ When you add a feature in a new area, add a new spec file and a row to this tabl
 ## How the tests work
 
 - `tests/e2e/fixtures.ts` **stubs all network traffic.** Tiles, geocoding, Overpass, USA
-  Structures and elevation return fixed local data; the list of USGS LiDAR surveys is empty unless a
+  Structures and elevation return fixed local data (OpenFreeMap's tiles are refused unless a test serves them); the list of USGS LiDAR surveys is empty unless a
   test calls `withLidar` (a made-up survey from `tests/fixtures/lidar`), and OpenStreetMap has only the
   house unless a test calls `withOsm` (a made-up neighborhood). The test site sits at made-up round
   coordinates (40, -100). So tests are fast, deterministic and

@@ -206,3 +206,52 @@ export const fetchOsmFeatures = async (bounds: GeoBounds, opts: { timeoutMs?: nu
   });
   return osmFeaturesFrom(json);
 };
+
+// ---------------------------------------------------------------- as fast and as sure as it can be had
+
+/** How long Overpass is waited for once the map tiles are in, ms (GlideLine's head start). */
+export const OVERPASS_HEAD_START_MS = 8000;
+export type MappedAnswer = { features: OsmFeature[]; from: "overpass" | "tiles" };
+/** Answers kept for the session, by the box asked about (bringing the site in again is instant). */
+const kept = new Map<string, MappedAnswer>();
+const boxKey = (b: GeoBounds) => [b.north, b.south, b.east, b.west].map(v => v.toFixed(6)).join(",");
+
+/**
+ * What's mapped round the home (GlideLine's osmFetch): every Overpass server and OpenFreeMap's map
+ * tiles asked at once. Overpass has more (fences, hedges, trees, street lights, surfaces), so once
+ * the tiles are in it gets a few seconds more; after that, or should every server fail, the tiles'
+ * answer is used. Throws when neither could be reached.
+ */
+export const fetchMapped = (bounds: GeoBounds, opts: { headStartMs?: number; tiles?: (b: GeoBounds) => Promise<OsmFeature[]> } = {}) => {
+  const hit = kept.get(boxKey(bounds));
+  if (hit) return Promise.resolve(hit);
+  return new Promise<MappedAnswer>((resolve, reject) => {
+    let done = false, tiles: OsmFeature[] | null = null, tilesOver = false, overFailed: unknown = null, timer = 0;
+    const finish = (a: MappedAnswer | Error) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      if (a instanceof Error) reject(a);
+      else resolve(a);
+    };
+    fetchOsmFeatures(bounds).then(features => {
+      const a: MappedAnswer = { features, from: "overpass" };
+      kept.set(boxKey(bounds), a);
+      finish(a);
+    }, err => {
+      overFailed = err ?? new Error("OpenStreetMap lookup failed.");
+      if (tiles) finish({ features: tiles, from: "tiles" });
+      else if (tilesOver) finish(overFailed instanceof Error ? overFailed : new Error("OpenStreetMap lookup failed."));
+    });
+    (opts.tiles ?? (b => import("./vectorTiles").then(m => m.fetchTileFeatures(b))))(bounds).then(f => {
+      tiles = f;
+      tilesOver = true;
+      if (overFailed) finish({ features: f, from: "tiles" });
+      else timer = window.setTimeout(() => finish({ features: f, from: "tiles" }), opts.headStartMs ?? OVERPASS_HEAD_START_MS);
+    }, err => {
+      console.warn("OpenFreeMap tiles failed", err);
+      tilesOver = true;
+      if (overFailed) finish(overFailed instanceof Error ? overFailed : new Error("OpenStreetMap lookup failed."));
+    });
+  });
+};

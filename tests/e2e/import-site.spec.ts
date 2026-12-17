@@ -1,9 +1,10 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { fetchOsmBuildings, osmRoof } from "../../src/lib/geo/buildings";
 import { osmFeaturesFrom } from "../../src/lib/geo/osm";
+import { decodeMvt, tileFeatures } from "../../src/lib/geo/vectorTiles";
 import { clipLine, notATree, osmItems } from "../../src/lib/osmItems";
 import { ROOF_COLORS, snapRoof } from "../../src/lib/roofColors";
-import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withOsm, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
+import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withOsm, withTilesOnly, mvtTile, mvtGeom, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
   test("search, select area, review buildings, import imagery + elevation + buildings", async ({ page }) => {
@@ -278,6 +279,14 @@ test.describe("What's mapped around the home (OpenStreetMap)", () => {
     await expect(page.getByTestId("ready-osm")).toContainText("road");
   });
 
+  test("every OpenStreetMap server busy: the road comes from the map tiles, and the checklist says so", async ({ page }) => {
+    await withTilesOnly(page);
+    const summary = await importSite(page);
+    expect(summary).toContain("Brought in 1 road from OpenStreetMap.");
+    const [road] = (await itemsOfType(page, "paving")).filter(p => p.kind === "road");
+    expect(road.label).toBe("Tile Road");
+  });
+
   test("switched off, nothing mapped comes in", async ({ page }) => {
     await withOsm(page);
     await page.locator('nav[aria-label="Steps"] button').first().click();
@@ -304,6 +313,28 @@ pure.describe("OpenStreetMap features (pure logic)", () => {
     pureExpect((f[2] as any).widthM).toBe(8);
     pureExpect((f[3] as any).widthM).toBeCloseTo(14.8, 1);
     pureExpect(f.slice(4, 8).map(x => (x as any).style)).toEqual(["chain", "rail", "wall", "hedge"]);
+  });
+
+  pure("from the map tiles when Overpass is busy: a vector tile's roads, driveways, paths, streams, water and woods", () => {
+    const square = [...mvtGeom([[1, [[100, 100]]], [2, [[300, 100], [300, 300], [100, 300]]]]), 15];
+    const tile = mvtTile([
+      { name: "transportation", keys: ["class", "service"], values: ["path", "minor", "service", "driveway", "parking_aisle"], feats: [
+        { tags: [0, 0], type: 2, geom: mvtGeom([[1, [[0, 2048]]], [2, [[4096, 2048]]]]) },
+        { tags: [0, 1], type: 2, geom: mvtGeom([[1, [[2048, 0]]], [2, [[2048, 4096]]]]) },
+        { tags: [0, 2, 1, 3], type: 2, geom: mvtGeom([[1, [[10, 10]]], [2, [[400, 10]]]]) },
+        { tags: [0, 2, 1, 4], type: 2, geom: mvtGeom([[1, [[10, 20]]], [2, [[400, 20]]]]) }
+      ] },
+      { name: "waterway", keys: ["class"], values: ["stream"], feats: [{ tags: [0, 0], type: 2, geom: mvtGeom([[1, [[0, 0]]], [2, [[4096, 4096]]]]) }] },
+      { name: "water", keys: ["class"], values: ["lake"], feats: [{ tags: [0, 0], type: 3, geom: square }] },
+      { name: "landcover", keys: ["class"], values: ["wood"], feats: [{ tags: [0, 0], type: 3, geom: square }] }
+    ]);
+    const layers = decodeMvt(tile);
+    pureExpect(layers.map(l => l.name)).toEqual(["transportation", "waterway", "water", "landcover"]);
+    const feats = tileFeatures(layers, 4823, 6160);
+    // (a parking lot's aisle left out: the lot comes in whole)
+    pureExpect(feats.map(f => `${f.geom}:${f.kind}`)).toEqual(["line:path", "line:road", "line:driveway", "line:stream", "area:water", "area:woods"]);
+    const n = 2 ** 14;
+    pureExpect((feats[0] as any).points[0].lon).toBeCloseTo((4823 / n) * 360 - 180, 6);
   });
 
   pure("lines are cut at the site's edge, in pieces where they leave and come back", () => {

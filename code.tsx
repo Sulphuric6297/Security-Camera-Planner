@@ -77,7 +77,7 @@ import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImage
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
 import { groundOnGrid } from "./src/lib/lidar";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
-import { fetchOsmFeatures, type OsmFeature } from "./src/lib/geo/osm";
+import { fetchMapped, type OsmFeature } from "./src/lib/geo/osm";
 import { frontDoorAt, notATree, osmItems } from "./src/lib/osmItems";
 import { ROOF_COLORS, roofColorsFromPhoto } from "./src/lib/roofColors";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
@@ -1258,7 +1258,9 @@ export default function SecurityPlanner() {
       const geoBounds = getGeoBounds(location, realWidthFt, realHeightFt);
       // What's mapped around the home comes down meanwhile (null: the map servers didn't answer)
       if (importOsm) row("osm", { state: "coming" });
-      const osmJob: Promise<OsmFeature[] | null> = importOsm ? fetchOsmFeatures(geoBounds).catch(err => { console.warn("OpenStreetMap features failed", err); return null; }) : Promise.resolve([]);
+      // (every OpenStreetMap server and its map tiles at once, GlideLine's: the tiles have no fences or trees)
+      let osmFrom = "overpass" as "overpass" | "tiles";
+      const osmJob: Promise<OsmFeature[] | null> = importOsm ? fetchMapped(geoBounds).then(a => { osmFrom = a.from; return a.features; }, err => { console.warn("OpenStreetMap features failed", err); return null; }) : Promise.resolve([]);
       void osmJob.then(features => {
         if (!features?.length) return;
         // (drawn on the map as they land: water and lots as areas, the rest as lines)
@@ -1544,7 +1546,7 @@ export default function SecurityPlanner() {
           }
           setTimeout(() => saveHistory(), 30);
           const said = [c.roads && `${c.roads} road${c.roads === 1 ? "" : "s"}`, c.driveways && `${c.driveways} driveway${c.driveways === 1 ? "" : "s"}`, c.paths && `${c.paths} sidewalk${c.paths === 1 ? "" : "s"} or path${c.paths === 1 ? "" : "s"}`, c.parking && `${c.parking} parking lot${c.parking === 1 ? "" : "s"}`, c.water && `${c.water} water`, c.fences && `${c.fences} fence${c.fences === 1 ? "" : "s"} or hedge${c.fences === 1 ? "" : "s"}`, c.trees && `${c.trees} mapped tree${c.trees === 1 ? "" : "s"}`, c.lights && `${c.lights} street light${c.lights === 1 ? "" : "s"} or pole${c.lights === 1 ? "" : "s"}`].filter(Boolean) as string[];
-          row("osm", mapped.length ? { state: "done", value: mapped.length.toLocaleString(), source: said.join(", ") } : { state: "not-here", source: "nothing mapped here" });
+          row("osm", mapped.length ? { state: "done", value: mapped.length.toLocaleString(), source: said.join(", ") + (osmFrom === "tiles" ? " (from the map tiles: no fences or trees)" : "") } : { state: "not-here", source: "nothing mapped here" });
           if (said.length) objectsText += ` Brought in ${said.join(", ")} from OpenStreetMap.`;
           objectsText += doorSaid;
         }
