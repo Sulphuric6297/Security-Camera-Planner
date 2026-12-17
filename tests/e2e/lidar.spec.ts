@@ -1,0 +1,154 @@
+import { test as pure, expect as pureExpect } from "@playwright/test";
+import { readFileSync } from "fs";
+import { createLazPerf } from "laz-perf";
+import { test, expect, importSite, itemsOfType, project, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
+import { getGeoBounds } from "../../src/lib/geo/core";
+import { lidarTreeItems } from "../../src/lib/geo/detectSite";
+import { claim, coveredAt, depthFor, findTrees, gather, gatherer, measureSite, readTile, siteBox, surveyYear, tilesFor, tilesOver, withoutWires, type LazReader, type LidarTree } from "../../src/lib/lidar";
+
+const FT = 3.28084;
+// The made-up survey's trees (tests/fixtures/lidar/make.py): meters east and north of the site's
+// middle, height and crown radius (m), a conifer
+const TREES = [[30, 20, 18, 4.5, 0], [-40, -10, 25, 2.6, 1], [60, -70, 22, 5, 0], ...[-60, -40, -20, 0, 20].map(x => [x, -40, 16, 3.5, 0])];
+const W = 1200, H = 1000;
+const ref = { ...getGeoBounds({ lat: SITE.lat, lon: SITE.lon, label: "" }, W, H), width: W, height: H };
+const plan = (e: number, n: number) => ({ x: W / 2 + e * FT, y: H / 2 - n * FT });
+const tile = () => new Uint8Array(readFileSync(new URL("../fixtures/lidar/ept-data/0-0-0-0.laz", import.meta.url)));
+
+pure("trees from a LiDAR tile: each where it stands, as tall and wide as it is; which tiles to read; a survey's year (pure logic)", async () => {
+  const lp = (await createLazPerf()) as unknown as LazReader;
+  const pts = readTile(lp, tile(), ref, siteBox(ref));
+  pureExpect(pts.n).toBeGreaterThan(50_000);
+  const g = gatherer(W, H);
+  gather(g, pts);
+  pureExpect(g.classes.flatMap((n, c) => (n ? [c] : []))).toEqual([2, 5]);
+  // (the survey covers the whole site)
+  pureExpect(claim(g, 1).open).toBe(0);
+  pureExpect(coveredAt(g, 10, 10)).toBe(true);
+  pureExpect(coveredAt(g, W + 50, 10)).toBe(false);
+  const m = measureSite(g);
+  // (the survey keeps no date: a conifer only from a very narrow, pointed crown, and the made-up
+  // ones are round-topped columns)
+  pureExpect(m.leafOn).toBeNull();
+  const trees = findTrees(m);
+  pureExpect(trees).toHaveLength(TREES.length);
+  for (const [e, n, h, r] of TREES) {
+    const p = plan(e, n);
+    const t = trees.reduce((a, b) => (Math.hypot(b[0] - p.x, b[1] - p.y) < Math.hypot(a[0] - p.x, a[1] - p.y) ? b : a));
+    pureExpect(Math.hypot(t[0] - p.x, t[1] - p.y)).toBeLessThan(5);
+    pureExpect(Math.abs(t[2] - h * FT)).toBeLessThan(2.5);
+    pureExpect(Math.abs(t[3] - r * FT)).toBeLessThan(5);
+    pureExpect(t[4]).toBe(0);
+  }
+  // Which tiles to read, how deep
+  pureExpect(depthFor({ bounds: [0, 0, 0, 69934, 69934, 69934], span: 128, dataType: "laszip" })).toBe(9);
+  const asked: string[] = [];
+  const tiles = await tilesOver({ bounds: [0, 0, 0, 1024, 1024, 1024], span: 128, dataType: "laszip" }, [0, 0, 100, 100], 1, async key => {
+    asked.push(key);
+    return key === "0-0-0-0" ? { "0-0-0-0": 10, "1-0-0-0": -1, "1-1-1-0": 5 } : { "1-0-0-0": 7, "2-0-0-0": 3 };
+  });
+  pureExpect(tiles).toEqual([{ key: "0-0-0-0", points: 10 }, { key: "1-0-0-0", points: 7 }]);
+  pureExpect(asked).toEqual(["0-0-0-0", "1-0-0-0"]);
+  // (down only as deep as it takes for about half a meter between points)
+  const deep = { bounds: [0, 0, 0, 400, 400, 400], span: 128, dataType: "laszip" };
+  pureExpect(tilesFor(deep, [0, 0, 100, 100], [{ key: "0-0-0-0", points: 1e5 }, { key: "1-0-0-0", points: 2e5 }, { key: "2-0-0-0", points: 9e4 }, { key: "3-0-0-0", points: 3e4 }]).map(t => t.key)).toEqual(["0-0-0-0", "1-0-0-0"]);
+  // A survey's year from its name (USGS's newer names carry a work code: A22 is 2022)
+  pureExpect(surveyYear("USGS_LPC_IL_WestCentral_2017_LAS_2019")).toBe(2019);
+  pureExpect(surveyYear("KY_Western_1_A22")).toBe(2022);
+  pureExpect(surveyYear("KY_FullState")).toBe(0);
+});
+
+pure("no trees on a roof; a power line's row of thin little crowns left out, a row of street trees kept (pure logic)", async () => {
+  const lp = (await createLazPerf()) as unknown as LazReader;
+  const g = gatherer(W, H);
+  gather(g, readTile(lp, tile(), ref, siteBox(ref)));
+  // A building outline over the tallest tree: it isn't a tree any more
+  const p = plan(-40, -10), d = 20;
+  const outline = [{ x: p.x - d, y: p.y - d }, { x: p.x + d, y: p.y - d }, { x: p.x + d, y: p.y + d }, { x: p.x - d, y: p.y + d }];
+  const trees = findTrees(measureSite(g, { outlines: [outline] }));
+  pureExpect(trees).toHaveLength(TREES.length - 1);
+  pureExpect(trees.some(t => Math.hypot(t[0] - p.x, t[1] - p.y) < 20)).toBe(false);
+  // Wires: four small, even, thinly hit crowns in a dead straight row
+  const row: LidarTree[] = [0, 1, 2, 3].map(k => [100 + k * 30, 200, 30, 4, 0]);
+  pureExpect(withoutWires(row, [0.3, 0.3, 0.3, 0.3])).toEqual([]);
+  pureExpect(withoutWires(row, [2, 2, 2, 2])).toEqual(row);
+});
+
+pure("measured trees as plan items: real height and crown at any map scale, conifers as conifers (pure logic)", () => {
+  const items = lidarTreeItems([[40, 30, 55, 12, 0], [100, 80, 70, 8, 1]], { x: 10, y: 20, width: 400, height: 280 }, 2);
+  pureExpect(items.map(t => [t.x, t.y, t.height, t.radius, t.treeType, t.importSource])).toEqual([
+    [90, 80, 110, 24, "deciduous", "lidar"],
+    [210, 180, 140, 16, "conifer", "lidar"]
+  ]);
+});
+
+/** The plan point of a spot meters east and north of the test site's middle (the made-up survey's
+ * own way: web Mercator meters from there). */
+const planOf = async (page: import("@playwright/test").Page, e: number, n: number) => {
+  const geo = await page.evaluate(() => (window as any).__scpProject().planGeoRef);
+  const R = 6378137, rad = Math.PI / 180, cos = Math.cos(SITE.lat * rad);
+  const lon = SITE.lon + e / (R * cos) / rad;
+  const y = R * Math.log(Math.tan(Math.PI / 4 + (SITE.lat * rad) / 2)) + n / cos;
+  const lat = (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / rad;
+  return { x: geo.area.x + ((lon - geo.bounds.west) / (geo.bounds.east - geo.bounds.west)) * geo.area.width, y: geo.area.y + ((geo.bounds.north - lat) / (geo.bounds.north - geo.bounds.south)) * geo.area.height };
+};
+
+test("import brings in the trees measured from the air at their real height, in place of the photo's; re-import replaces them", async ({ page }) => {
+  test.setTimeout(180_000); // two full imports
+  await withLidar(page);
+  const summary = await importSite(page);
+  expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
+  expect(summary).not.toContain("found on the photo");
+  const trees = await itemsOfType(page, "tree");
+  // The survey's 7 trees inside the 400 x 280 ft site, each where it stands, as tall and as wide as
+  // it is (one half under the neighbor's roof outline: its crown is cut there, its height isn't)
+  const inSite = TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140);
+  expect(trees).toHaveLength(inSite.length);
+  expect(trees.every(t => t.importSource === "lidar" && t.treeType === "deciduous")).toBe(true);
+  for (const [e, n, h, r] of inSite) {
+    const at = await planOf(page, e, n);
+    const t = trees.reduce((a, b) => (Math.hypot(b.x - at.x, b.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? b : a));
+    const underRoof = e === 30 && n === 20;
+    expect(Math.hypot(t.x - at.x, t.y - at.y)).toBeLessThan(underRoof ? 10 : 5);
+    expect(Math.abs(t.height - h * FT)).toBeLessThan(3);
+    if (!underRoof) expect(Math.abs(t.radius - r * FT)).toBeLessThan(5);
+  }
+  // (the photo's tree, where the survey has no tree, is gone: the survey covers the whole site)
+  const photo = await page.evaluate(({ lat, lon }) => {
+    const geo = (window as any).__scpProject().planGeoRef;
+    return { x: geo.area.x + ((lon - geo.bounds.west) / (geo.bounds.east - geo.bounds.west)) * geo.area.width, y: geo.area.y + ((geo.bounds.north - lat) / (geo.bounds.north - geo.bounds.south)) * geo.area.height };
+  }, PHOTO_TREE);
+  expect(trees.some(t => Math.hypot(t.x - photo.x, t.y - photo.y) < 10)).toBe(false);
+  // Where the trees came from is on the Site step
+  await expect(page.getByTestId("step-panel")).toContainText("Trees: measured from the air (USGS LiDAR 2021)");
+
+  // A tree placed by hand stays; a re-import replaces the measured ones (none twice)
+  await page.evaluate(() => {
+    const s = (window as any).__scpProject();
+    s.setField("items", [...s.items, { id: "my-tree", type: "tree", x: 20, y: 20, rotation: 0, radius: 10, height: 20, color: "#2f7d32" }]);
+  });
+  await importSite(page);
+  const again = await itemsOfType(page, "tree");
+  expect(again.filter(t => t.importSource === "lidar")).toHaveLength(trees.length);
+  expect(again.some(t => t.id === "my-tree")).toBe(true);
+});
+
+test("where no survey covers the site, the trees come from the photo", async ({ page }) => {
+  const summary = await importSite(page);
+  expect(summary).toMatch(/Placed 1 tree found on the photo/);
+  expect(summary).not.toContain("measured from the air");
+  const trees = await itemsOfType(page, "tree");
+  expect(trees.map(t => t.importSource)).toEqual(["photo"]);
+  expect((await project(page)).items.some(i => i.importSource === "lidar")).toBe(false);
+});
+
+test("a survey that can't be read leaves the photo's trees", async ({ page }) => {
+  // Listed over the site, but its files aren't there
+  await page.route(/lidar-index\.json$/, route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ base: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/", surveys: [[LIDAR_SURVEY, SITE.lon - 0.05, SITE.lat - 0.05, SITE.lon + 0.05, SITE.lat + 0.05, 2021, 1]] }) })
+  );
+  await page.route(/usgs-lidar-public/, route => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "" }));
+  const summary = await importSite(page);
+  expect(summary).toMatch(/Placed 1 tree found on the photo/);
+  expect((await itemsOfType(page, "tree")).map(t => t.importSource)).toEqual(["photo"]);
+});

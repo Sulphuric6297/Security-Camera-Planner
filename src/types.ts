@@ -196,7 +196,7 @@ export interface TreeItem extends BaseItem {
   width?: number;   // Canopy width multiplier (default 1)
   treeType?: 'deciduous' | 'conifer' | 'palm' | 'bush';  // Tree type
   color: string;
-  importSource?: "photo"; // Found on the imported aerial photo (replaced on re-import)
+  importSource?: "photo" | "lidar"; // Found on the imported aerial photo, or measured from the air (USGS LiDAR); replaced on re-import
   /** Which of its kind's shapes it grows as (unset: picked from its id). */
   variant?: number;
   /** Its leaves' own color (unset: from `color`). */

@@ -137,6 +137,11 @@ Figma, SketchUp, Blender and three.js editor patterns) points to one view with o
   crowns are vegetation that is darker and lumpier than the lawn over about a meter (lawns and
   shadows are smooth), cars are car-sized, car-shaped paint blobs on pavement. They are marked
   "from the photo", replaced on re-import, and listed in the import message so wrong ones get removed.
+- Where a USGS 3DEP LiDAR survey covers the site, its trees replace the photo's: each at its
+  measured spot, height and crown, conifers as conifers (`src/lib/lidar.ts`, read straight from
+  the survey's tiles on AWS in background workers, `src/lib/geo/lidarFetch.ts`). The import
+  message and the Site step say so ("measured from the air (USGS LiDAR 2021)"); with no survey, or
+  one that can't be read, the photo's trees stay.
 - The printed plan is a clean vector drawing of the whole site (`src/lib/planSvg.ts`).
 
 ### Workflow walkthrough fixes (done)

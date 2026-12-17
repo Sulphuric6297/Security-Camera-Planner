@@ -73,8 +73,10 @@ in the browser (before/after screenshots), the full suite run by CI on the pull 
 - [x] Camera pictures draw the trees together, instanced (GlideLine's placed-tree batch), made
   again once edits pause; without a graphics card, fewer trees in full detail and lighter far ones
   (GlideLine's settings). 300 trees here (software rendering): 1.8 s a picture before, 1.4 s after.
-- Measured trees from USGS LiDAR (`lib/lidar.ts`, `lib/geo/lidarFetch.ts`): each tree as tall and
-  wide as it really stands, on import or from the Site step, so blocked views are real.
+- [x] Measured trees from USGS 3DEP LiDAR on import (`lib/lidar.ts`, `lib/geo/lidarFetch.ts`, read
+  straight from AWS, decoded in workers): each tree where, as tall and as wide as it really stands,
+  in place of the photo's guesses where a survey covers the site (the photo's elsewhere). Trees
+  under 15 ft aren't found (GlideLine's threshold).
 - Stands of trees on the photo and OpenStreetMap woods brought in as woods.
 
 ## Phase 7: easier to use (GlideLine's interaction work)
