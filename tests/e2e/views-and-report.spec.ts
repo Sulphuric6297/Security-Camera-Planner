@@ -1,4 +1,16 @@
+import { test as pure, expect as pureExpect } from "@playwright/test";
+import { fadeStep } from "../../src/lib/fade";
 import { test, expect, drag, importSite, itemsOfType, placeWithKey } from "./fixtures";
+
+pure("a tree's fade follows the time that passed: one slow frame nearly finishes it, quick ones take about a quarter second", () => {
+  // (one frame of 1.5 s, as without a graphics card: from see-through back to solid)
+  pureExpect(fadeStep(0.15, 1, 1.5)).toBeGreaterThan(0.99);
+  // (60 frames a second: about a quarter second to get most of the way)
+  let v = 0.15;
+  for (let i = 0; i < 15; i++) v = fadeStep(v, 1, 1 / 60);
+  pureExpect(v).toBeGreaterThan(0.9);
+  pureExpect(fadeStep(0.15, 1, 1 / 60)).toBeLessThan(0.4);
+});
 
 test.describe("3D, camera views and report", () => {
   test("3D view and the camera preview render", async ({ page }) => {

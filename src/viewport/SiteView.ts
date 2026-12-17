@@ -33,6 +33,7 @@ import { create3dCar, getCarSignature, resolveVehicleType } from "../three/model
 import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezLoaded, ezReady, leafThin } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
+import { fadeStep } from "../lib/fade";
 import { setWaterSky, waterUniforms } from "../three/water";
 import { softenShadows } from "../three/softShadows";
 import { Forest, TREES_SEEN, TREES_SHADOW, forestDetail, type TreeSpot } from "../three/treeKit";
@@ -758,7 +759,6 @@ export class SiteView {
   /** Ease every tree toward its target opacity (about a quarter second); true while any is moving. */
   private stepTreeFades(dt: number) {
     let moving = false;
-    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 12);
     for (const [obj, f] of this.treeFade) {
       if (!obj.parent) { this.treeFade.delete(obj); continue; }
       if (Math.abs(f.cur - f.target) < 0.01) {
@@ -766,7 +766,8 @@ export class SiteView {
         if (f.target >= 0.999) this.treeFade.delete(obj);
         continue;
       }
-      f.cur += (f.target - f.cur) * k;
+      // (by the time that really passed: see lib/fade)
+      f.cur = fadeStep(f.cur, f.target, dt);
       this.applyTreeOpacity(obj, f.cur);
       moving = true;
     }
