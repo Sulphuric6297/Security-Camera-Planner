@@ -31,6 +31,28 @@ test.describe("looking through a camera", () => {
     await expect(page.getByRole("toolbar", { name: "Tools" })).toBeVisible();
   });
 
+  test("by day the camera's picture has a photographed sky; at night it has none", async ({ page }) => {
+    await placeWithKey(page, "c", 0.5, 0.5);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("camera-look")).toBeVisible();
+    const sky = () => page.evaluate(() => (window as any).__scpThree().scene.getObjectByName("photo-sky")?.userData.sky ?? "");
+    // (no site location: the usual high afternoon sun, so the midday sky)
+    await expect.poll(sky, { timeout: 15_000 }).toBe("midday");
+    // Midnight at a real place: the sun is down, no photographed sky
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+    await page.getByTitle("Sun and shadows: pick the date and time").click();
+    await page.getByLabel("Time of day").fill("360"); // 06:00 UTC: about midnight in Illinois
+    await page.getByTitle("Sun and shadows: pick the date and time").click();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("camera-look")).toBeVisible();
+    const shown = () => page.evaluate(() => {
+      const s = (window as any).__scpView;
+      return s.photoSkyShown?.() ?? null;
+    });
+    await expect.poll(shown).toBe(false);
+  });
+
   test("the picture fills the window; Settings (S) brings the lens panel beside it", async ({ page }) => {
     await placeWithKey(page, "c", 0.5, 0.5);
     await expect(page.getByRole("complementary", { name: "Steps panel" })).toBeVisible();

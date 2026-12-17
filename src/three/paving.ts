@@ -15,7 +15,7 @@ export const PAVING_LIFT = 0.06;
 const TILE_FT: Record<PavingSurface, number> = { asphalt: 8, concrete: 5, gravel: 4, pavers: 2 };
 /** The scan each surface takes (see three/groundDetail's LAYERS); pavers have none. */
 const SCAN_LAYER: Partial<Record<PavingSurface, number>> = { concrete: layerOf("concrete"), asphalt: layerOf("asphalt"), gravel: layerOf("gravel") };
-const BASE_COLOR: Record<PavingSurface, string> = { asphalt: "#3c3f42", concrete: "#bdb8ae", gravel: "#a59d8c", pavers: "#a8775a" };
+const BASE_COLOR: Record<PavingSurface, string> = { asphalt: "#3c3f42", concrete: "#a29d93", gravel: "#948c7c", pavers: "#a8775a" };
 
 /** The part of a polygon inside an axis-aligned box (Sutherland-Hodgman, one side at a time). */
 export const clipToBox = (poly: P[], x0: number, y0: number, x1: number, y1: number) => {
@@ -152,7 +152,12 @@ export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) 
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -4
   });
-  if (scan !== undefined && detail) addSurfaceDetail(mat, detail, scan, 1, false, 0, 0, 0.3);
+  if (scan !== undefined && detail) {
+    addSurfaceDetail(mat, detail, scan, 1, false, 0, 0, 0.3);
+    // (lit by the sun and the sky, not as brightly by the studio light the scene's environment
+    // gives shiny things: a light, flat surface went near white in the sun)
+    mat.envMapIntensity = 0.45;
+  }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "paving";
   mesh.receiveShadow = true;

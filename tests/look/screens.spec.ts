@@ -489,7 +489,8 @@ test("ground and sky", async ({ page }) => {
       return { id, type: "paving", kind: "driveway", surface, label: id, x: c.x, y: c.y, rotation: cam.rotation, width: l * upf, height: w * upf, points: [{ x: -l / 2 * upf, y: -w / 2 * upf }, { x: l / 2 * upf, y: -w / 2 * upf }, { x: l / 2 * upf, y: w / 2 * upf }, { x: -l / 2 * upf, y: w / 2 * upf }] };
     };
     const tree = (id: string, fwd: number, side: number, treeType: string, height: number) => ({ id, type: "tree", ...at(fwd, side), rotation: 0, radius: 9 * upf, height: height * upf, color: "#4a7a3a", treeType });
-    s.setField("items", (prev: any[]) => [...prev, pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
+    // (aimed nearly level, so the sky shows over the yard)
+    s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, pitch: -8 } : i)), pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
   }, cam);
   await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
   await page.getByRole("button", { name: "Look through this camera" }).click();

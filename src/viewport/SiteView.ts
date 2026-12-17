@@ -32,6 +32,7 @@ import { hasRailing, insetParts, movePartEdge, nearestEdge, nearestSide, openPar
 import { create3dCar, getCarSignature, resolveVehicleType } from "../three/models";
 import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
+import { PhotoSky } from "../three/photoSky";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
 import { doorsOnWalls } from "../three/buildings";
 import { createCameraModel } from "../three/cameraModel";
@@ -169,6 +170,17 @@ export class SiteView {
   private povCam = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, 20000);
   private povId: string | null = null;
   private skyDome: THREE.Mesh;
+  /** The photographed sky for camera views (the gradient dome stands in while it loads and at night). */
+  private photoSky = new PhotoSky(typeof window !== "undefined" && window.innerWidth * (window.devicePixelRatio || 1) > 1400, () => {
+    const m = this.photoSky.mesh;
+    if (m && !m.parent) this.scene.add(m);
+    this.invalidate();
+  });
+  /** Whether the last camera picture had the photographed sky (for tests). */
+  private skyShown = false;
+  photoSkyShown() { return this.skyShown; }
+  /** Toward the sun (its real height: below the horizon at night). */
+  private skyDir = new THREE.Vector3(-0.45, 1, 0.55).normalize();
   private horizon: THREE.Mesh;
   private povRect = { x: 0, y: 0, width: 1, height: 1 };
   private povInset = 0;
@@ -824,6 +836,7 @@ export class SiteView {
     const env = this.scene.environment;
     const sunI = this.sun.intensity, hemiI = this.hemi.intensity;
     if (night) {
+      this.skyShown = false;
       // Dark night; the camera's infrared lamp lights what is in front of it, fading with distance.
       const reach = (cam.irRangeFt ?? DEFAULT_IR_RANGE_FT) * upf;
       this.scene.background = new THREE.Color(0x050608);
@@ -840,9 +853,19 @@ export class SiteView {
       this.irLight.decay = 1;
       this.irLight.intensity = 2.2 * reach;
     } else {
-      this.scene.background = new THREE.Color(SKY_HAZE);
-      this.scene.fog = new THREE.Fog(SKY_HAZE, Math.max(cam.range * 1.5, span * 0.8), Math.max(cam.range * 6, span * 5));
-      this.skyDome.visible = true;
+      // The photographed sky for this sun (the gradient dome till it has come); the land far off
+      // melts into the color just over its horizon
+      this.photoSky.update(this.skyDir);
+      const photo = this.photoSky.ready() ? this.photoSky.mesh : null;
+      this.skyShown = !!photo;
+      const haze = photo && this.photoSky.horizon ? this.photoSky.horizon : new THREE.Color(SKY_HAZE);
+      this.scene.background = haze;
+      this.scene.fog = new THREE.Fog(haze, Math.max(cam.range * 1.5, span * 0.8), Math.max(cam.range * 6, span * 5));
+      if (photo) {
+        photo.visible = true;
+        photo.position.copy(eye);
+        photo.scale.setScalar(c.far * 0.9);
+      } else this.skyDome.visible = true;
     }
     this.horizon.visible = true;
     this.skyDome.position.copy(eye);
@@ -882,6 +905,7 @@ export class SiteView {
     this.renderer.setViewport(0, 0, this.size.width, this.size.height);
     this.horizon.visible = false;
     this.skyDome.visible = false;
+    if (this.photoSky.mesh) this.photoSky.mesh.visible = false;
     this.scene.fog = null;
     if (night) {
       this.irLight.intensity = 0;
@@ -935,6 +959,7 @@ export class SiteView {
     this.disposers.forEach(d => d());
     this.endDragListeners?.();
     this.controls.dispose();
+    this.photoSky.dispose();
     this.ground.dispose();
     disposeObjectDeep(this.scene);
     this.env.dispose();
@@ -1037,9 +1062,12 @@ export class SiteView {
     // Below the horizon it stays low and dim (dusk), never lighting from underground.
     let dir = new THREE.Vector3(-0.45, 1, 0.55).normalize();
     let strength = 1;
+    this.skyDir.copy(dir);
     if (doc.sun) {
       const az = doc.sun.azimuth * DEG, alt = Math.max(4, doc.sun.altitude) * DEG;
       dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+      const real = doc.sun.altitude * DEG;
+      this.skyDir.set(Math.sin(az) * Math.cos(real), Math.sin(real), -Math.cos(az) * Math.cos(real));
       strength = doc.sun.altitude <= 0 ? 0.08 : Math.min(1, 0.35 + doc.sun.altitude / 25);
     }
     this.sun.intensity = SUN_INTENSITY * strength;
