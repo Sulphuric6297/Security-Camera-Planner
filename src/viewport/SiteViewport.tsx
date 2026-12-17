@@ -35,6 +35,14 @@ export function SiteViewport(props: Props) {
   const [info, setInfo] = useState<ViewInfo | null>(null);
   const [box, setBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [menu, setMenu] = useState(false);
+  // The selection bar's own width (a building's, with its stories and roof, is far wider than a
+  // tree's): it's kept that far clear of the panel on the right and the map's corner controls
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barW, setBarW] = useState(380);
+  useLayoutEffect(() => {
+    const w = barRef.current?.offsetWidth;
+    if (w && Math.abs(w - barW) > 1) setBarW(w);
+  });
   const selRef = useRef(props.selectedId);
   selRef.current = props.selectedId;
 
@@ -94,12 +102,15 @@ export function SiteViewport(props: Props) {
   if (props.actions && box && info && !props.hidden && !props.povId) {
     const above = box.y - 56;
     const y = above > 8 ? above : Math.min(info.height - 48, box.y + box.height + 14);
-    // Clear of the map's corner controls (top right) when it sits up there
-    const rightRoom = y < 180 ? 330 : 190;
-    const x = clamp(box.x + box.width / 2, 190, Math.max(190, info.width - inset - rightRoom));
+    // Its whole width inside the map's visible part (not under the panel on the right), and clear
+    // of the map's corner controls (top right) when it sits up there
+    const half = barW / 2 + 8;
+    const rightRoom = half + (y < 180 ? 140 : 0);
+    const x = clamp(box.x + box.width / 2, half, Math.max(half, info.width - inset - rightRoom));
     const btn = "w-8 h-8 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-white/10";
     actionBar = (
       <div
+        ref={barRef}
         role="toolbar"
         aria-label="Selection actions"
         className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-white/10 bg-zinc-900/95 p-1 shadow-xl backdrop-blur"

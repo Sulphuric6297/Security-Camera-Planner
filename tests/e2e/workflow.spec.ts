@@ -79,6 +79,18 @@ test.describe("guided workflow and plan tools", () => {
     await expect(bar).toHaveCount(0);
   });
 
+  test("a house's wide selection bar stays clear of the panel on the right, its Delete in reach", async ({ page }) => {
+    // Near the right edge, where the panel opens over the map once it's selected
+    await placeWithKey(page, "b", 0.9, 0.5);
+    const bar = page.getByRole("toolbar", { name: "Selection actions" });
+    await expect(bar).toBeVisible();
+    const panel = (await page.getByLabel("Inspector").boundingBox())!;
+    const b = (await bar.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(panel.x);
+    await bar.getByRole("button", { name: "Delete" }).click({ timeout: 5000 });
+    expect(await itemsOfType(page, "building")).toHaveLength(0);
+  });
+
   test("a menu on the house bar closes on Esc or a click elsewhere, keeping the house selected", async ({ page }) => {
     await placeWithKey(page, "b", 0.5, 0.5);
     const bar = page.getByRole("toolbar", { name: "Selection actions" });
