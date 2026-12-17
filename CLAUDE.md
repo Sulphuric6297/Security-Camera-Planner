@@ -89,13 +89,15 @@ Useful commands:
 | `house-editing.spec.ts` | Hands-on editing of a porch house (mouse and keyboard, checked on screen): the picked door's dot on the door, windows dragged up the wall and the bottom square for the sill, locked houses still edit their windows/porches but don't move, copy/paste windows (Ctrl+C/V) and porches (right-click), steps from a railing's right-click, menus stay on screen, cameras under porches and carports, floor height (crawl space), a patio's handles on the patio |
 | `ground.spec.ts` | Ground texture over the photo: lawn, concrete, asphalt, soil and pools told apart by color and graininess, shadows filled from around them, a real parking-lot photo (pure logic); the texture is on after an import, the Ground texture switch; painting the ground (dabs, solid fast strokes, Shift takes it off, Undo, kept after a reload) |
 | `paving.spec.ts` | Driveways, walkways and patios: draped on sloping ground, cut to the terrain grid, a drawn driveway becomes the spot to protect (pure logic); bendable paths (even width, smooth, square ends) (pure logic); placing one with W, surface/kind, bending it, its width, switching to a free shape |
+| `lidar.spec.ts` | Trees measured from the air (USGS LiDAR): reading a survey tile, finding each tree's spot, height and crown, none on roofs, power lines left out, which tiles to read (pure logic); the import brings measured trees in at real height in place of the photo's, re-import replaces them; no survey or an unreadable one keeps the photo's trees |
 
 When you add a feature in a new area, add a new spec file and a row to this table.
 
 ## How the tests work
 
 - `tests/e2e/fixtures.ts` **stubs all network traffic.** Tiles, geocoding, Overpass, USA
-  Structures and elevation return fixed local data. So tests are fast, deterministic and
+  Structures and elevation return fixed local data; the list of USGS LiDAR surveys is empty unless a
+  test calls `withLidar` (a made-up survey from `tests/fixtures/lidar`). So tests are fast, deterministic and
   offline, and they never call real map services. If you add a new external service, stub it
   there (anything not stubbed is aborted).
 - The `test` fixture starts each test with empty storage and fails the test on any uncaught
@@ -130,6 +132,9 @@ keep it updated as phases ship.
   the "Generic passenger car pack" by Comrade1280, CC BY 4.0, credited in the shortcuts dialog;
   the body texture's alpha marks the paint). `src/three/vehicleModels.ts` loads them on demand;
   the generated car in `src/three/models.ts` stands in until one has loaded (and in node tests).
+- Trees measured from the air: `public/lidar-index.json` lists which USGS 3DEP LiDAR surveys cover
+  where (refresh it with `node scripts/lidar-index.mjs`); the import reads the newest survey's tiles
+  straight from AWS (`src/lib/geo/lidarFetch.ts`, decoded with `laz-perf` in workers).
 - Real camera models live in `public/cameras.json` (a copy is built in from `src/data/cameras.json`;
   `src/lib/cameraCatalog.ts` loads the site's copy at start-up). The UniFi entries are refreshed
   weekly by `.github/workflows/update-cameras.yml` (`scripts/update-camera-catalog.mjs`); edit the

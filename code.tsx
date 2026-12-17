@@ -68,7 +68,8 @@ import { PAVING_KINDS, PAVING_SURFACES, TARGET_KINDS, VEHICLE_SIZES, createItem,
 import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
-import { detectSiteObjects } from "./src/lib/geo/detectSite";
+import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
+import { fetchLidar, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
 import { PlaceSuggestion, fetchPlaceSuggestions, resolveSiteLocation } from "./src/lib/geo/geocode";
@@ -1094,6 +1095,10 @@ export default function SecurityPlanner() {
       }
     }
     setSiteLocation(location);
+    // Trees measured from the air (USGS LiDAR) come down meanwhile; the ground and the buildings
+    // they need are handed over once the import has them (nothing, should it stop short).
+    let giveDem: (dem: { values: Float32Array; samplesX: number; samplesY: number } | null) => void = () => {};
+    let giveOutlines: (outlines: { x: number; y: number }[][]) => void = () => {};
     try {
       if (imagery === "keep") {
         // Your own map: rescale the whole plan so 1 unit = 1 ft, like an imported site, so camera
@@ -1140,6 +1145,22 @@ export default function SecurityPlanner() {
       const unitsPerFoot = area.width / realWidthFt;
       const geoBounds = getGeoBounds(location, realWidthFt, realHeightFt);
       setPlanGeoRef({ bounds: geoBounds, area, unitsPerFoot });
+      // (a site no survey covers, or one that can't be read: the photo's trees, as before)
+      let lidarShown = false;
+      const lidarStatus = (f: number) => setElevationStatus({ state: "loading", message: `Measuring trees from the air (USGS LiDAR)… ${Math.round(f * 100)}%` });
+      let lidarFraction = 0;
+      const lidarJob: Promise<LidarSite | null> = (() => {
+        if (!importTreesCars) return Promise.resolve(null);
+        const stop = new AbortController();
+        const timer = window.setTimeout(() => stop.abort(), 120_000);
+        return fetchLidar({ ...geoBounds, width: realWidthFt, height: realHeightFt }, f => { lidarFraction = f; if (lidarShown) lidarStatus(f); }, {
+          signal: stop.signal,
+          dem: new Promise(r => { giveDem = r; }),
+          outlines: new Promise(r => { giveOutlines = r; })
+        })
+          .catch(err => { console.warn("Couldn't read the LiDAR survey", err); return null; })
+          .finally(() => window.clearTimeout(timer));
+      })();
       // Buildings the user reviewed on the picker map (if the lookup is still running, wait for it).
       const buildingsJob: Promise<OsmBuilding[] | null> = !importBuildings
         ? Promise.resolve([])
@@ -1153,6 +1174,8 @@ export default function SecurityPlanner() {
       const samplesX = clamp(Math.round(area.width / spacing) + 1, 2, 800);
       const samplesY = clamp(Math.round(area.height / spacing) + 1, 2, 800);
       const result = await fetchBestElevationGrid(location, realWidthFt, realHeightFt, samplesX, samplesY);
+      // (the survey's ground checked against USGS's own, where the import has it)
+      giveDem(result.source.startsWith("USGS") ? { values: result.values, samplesX, samplesY } : null);
 
       const dem: DemData = {
         name: `${result.source} · ${location.label}`,
@@ -1257,33 +1280,48 @@ export default function SecurityPlanner() {
         }
       }
 
-      // Trees (and, if turned on, parked cars) found on the photo, replacing ones found by an earlier import.
+      // Trees measured from the air where a survey covers the site, and (with parked cars, if turned
+      // on) found on the photo elsewhere, replacing ones an earlier import placed.
       let objectsText = "";
+      const buildingsNow = currentItemsRef.current.filter(i => i.type === "building") as BuildingItem[];
+      giveOutlines(buildingsNow.map(b => buildingWorldPoints(b).map(p => ({ x: (p.x - area.x) / unitsPerFoot, y: (p.y - area.y) / unitsPerFoot }))));
+      lidarShown = true;
+      if (importTreesCars) lidarStatus(lidarFraction);
+      const lidar = await lidarJob;
+      lidarShown = false;
+      const measuredTrees = lidar ? lidarTreeItems(lidar.trees, area, unitsPerFoot) : [];
+      let found: { trees: TreeItem[]; vehicles: ParkingItem[] } | null = null;
       if ((importTreesCars || importCars) && imagery === "satellite" && importedImage) {
         setElevationStatus({ state: "loading", message: importCars ? "Finding trees and parked cars on the photo…" : "Finding trees on the photo…" });
-        const buildingsNow = currentItemsRef.current.filter(i => i.type === "building") as BuildingItem[];
-        const found = await detectSiteObjects(importedImage, { x: 0, y: 0, width: canvas.width, height: canvas.height }, unitsPerFoot, buildingsNow, importCars).catch(err => {
+        found = await detectSiteObjects(importedImage, { x: 0, y: 0, width: canvas.width, height: canvas.height }, unitsPerFoot, buildingsNow, importCars).catch(err => {
           console.warn("Tree/car detection failed", err);
           return null;
         });
         if (found) {
-          if (!importTreesCars) found.trees = [];
-          setItems(prev => [...prev.filter(i => !((i.type === "tree" || i.type === "parking") && (i as TreeItem | ParkingItem).importSource === "photo")), ...found.trees, ...found.vehicles]);
-          // Part of the import: Undo after this must not take the found trees away.
-          setTimeout(() => saveHistory(), 30);
-          const parts = [
-            found.trees.length ? `${found.trees.length} tree${found.trees.length === 1 ? "" : "s"}` : "",
-            found.vehicles.length ? `${found.vehicles.length} parked car${found.vehicles.length === 1 ? "" : "s"}` : ""
-          ].filter(Boolean);
-          if (parts.length) objectsText = ` Placed ${parts.join(" and ")} found on the photo; remove any that are wrong.`;
+          // (the photo's trees only where no survey measured them)
+          found.trees = !importTreesCars ? [] : lidar ? found.trees.filter(t => !lidar.covers((t.x - area.x) / unitsPerFoot, (t.y - area.y) / unitsPerFoot)) : found.trees;
         }
+      }
+      if (lidar || found) {
+        const replaced = (i: CanvasItem) =>
+          (i.type === "tree" && !!(i as TreeItem).importSource) || (i.type === "parking" && !!found && (i as ParkingItem).importSource === "photo");
+        setItems(prev => [...prev.filter(i => !replaced(i)), ...measuredTrees, ...(found?.trees ?? []), ...(found?.vehicles ?? [])]);
+        // Part of the import: Undo after this must not take the found trees away.
+        setTimeout(() => saveHistory(), 30);
+        const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
+        const photoParts = found ? [found.trees.length ? n(found.trees.length, "tree") : "", found.vehicles.length ? n(found.vehicles.length, "parked car") : ""].filter(Boolean) : [];
+        const parts = [
+          measuredTrees.length ? `${n(measuredTrees.length, "tree")} measured from the air (${lidar!.source})` : "",
+          photoParts.length ? `${photoParts.join(" and ")} found on the photo` : ""
+        ].filter(Boolean);
+        if (parts.length) objectsText = ` Placed ${parts.join(" and ")}${photoParts.length ? "; remove any that are wrong" : ""}.`;
       }
 
       const reliefFt = (result.max - result.min) * FEET_PER_METER;
       const reliefText = reliefFt < 1
         ? "Nearly flat (under 1 ft of change)."
         : `${Math.round(reliefFt)} ft of elevation change${exaggeration !== 1 ? ` (shown ${exaggeration}× taller)` : ""}.`;
-      const details = `${reliefText}${imagerySource ? ` Imagery: ${imagerySource}.` : ""} Elevation: ${result.source}.${partialImagery ? " Some map tiles were unavailable." : ""}`;
+      const details = `${reliefText}${imagerySource ? ` Imagery: ${imagerySource}.` : ""} Elevation: ${result.source}.${lidar ? ` Trees: measured from the air (${lidar.source}).` : ""}${partialImagery ? " Some map tiles were unavailable." : ""}`;
       const summary = `Site imported.${buildingText}${objectsText}`;
       setElevationStatus({ state: "done", message: `${summary} ${details}` });
       setSiteDetails(details);
@@ -1293,6 +1331,8 @@ export default function SecurityPlanner() {
       showExportNotice(summary, "success", { label: "View in 3D", run: () => setViewMode("iso3d") }, 15000);
       window.setTimeout(() => saveHistory(undefined, terrainHeightsRef.current), 400);
     } catch (err) {
+      giveDem(null);
+      giveOutlines([]);
       console.error("Failed to import site", err);
       setElevationStatus({ state: "error", message: err instanceof Error ? err.message : "Couldn't import the site." });
     }
@@ -4882,11 +4922,11 @@ export default function SecurityPlanner() {
                     </p>
                   </div>
 
-                  <label className="flex items-center justify-between gap-2 cursor-pointer" title="Trees are found on the satellite photo and placed for you. Check them after importing.">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer" title="Trees are measured from the air (USGS LiDAR: real height and crown) where a survey covers the site, and found on the satellite photo elsewhere. Check them after importing.">
                     <span className="text-[10px] uppercase font-bold text-slate-400">Trees</span>
                     <span className="flex items-center gap-2 text-xs text-slate-300">
-                      Place from the photo
-                      <input type="checkbox" checked={importTreesCars} onChange={e => setImportTreesCars(e.target.checked)} className="accent-emerald-500" aria-label="Place trees from the photo" />
+                      Measured from the air or photo
+                      <input type="checkbox" checked={importTreesCars} onChange={e => setImportTreesCars(e.target.checked)} className="accent-emerald-500" aria-label="Place trees (measured from the air, or from the photo)" />
                     </span>
                   </label>
                   <label className="flex items-center justify-between gap-2 cursor-pointer" title="Experimental: finds most cars in parking lots, but around homes it also takes walls, curbs and shadows for cars. Check them after importing.">
@@ -5072,7 +5112,7 @@ export default function SecurityPlanner() {
                     </button>
                   )}
                   <p className="text-[10px] leading-relaxed text-slate-500">
-                    Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US, high detail) or AWS Terrain Tiles; buildings © OpenStreetMap contributors. Maps are north-up.
+                    Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US, high detail) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown). Maps are north-up.
                   </p>
                 </div>
               </div>

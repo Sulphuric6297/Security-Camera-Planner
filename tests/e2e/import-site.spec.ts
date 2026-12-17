@@ -24,7 +24,7 @@ test.describe("Import Site", () => {
     const cars = page.getByLabel("Place parked cars from the photo (experimental)");
     await expect(cars).not.toBeChecked();
     await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("Place trees from the photo")).toBeChecked();
+    await expect(page.getByLabel("Place trees (measured from the air, or from the photo)")).toBeChecked();
     await cars.check();
     await page.locator("div.fixed button", { hasText: "Import Site" }).last().click();
     const done = page.getByText(/^Site imported\./);
