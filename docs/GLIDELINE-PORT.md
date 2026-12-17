@@ -46,11 +46,15 @@ in the browser (before/after screenshots), the full suite run by CI on the pull 
 - Moved to phase 6: quality that adapts to slow frames (this app draws only when something
   changes; the heavy scenes are the ones with many trees).
 
-## Phase 4: buildings that look like the real house
+## Phase 4: buildings that look like the real house (done)
 
-- Photographed wall and roof materials (CC0 scans, `public/buildings`, `three/buildingLook.ts`):
-  lap siding, board and batten, brick, stone, stucco; shingles, metal, slate, shakes, clay tile.
-  Picked in the building inspector, a sensible default from the roof color on the photo.
+- [x] Your own buildings: photographed siding (lap siding, board, brick, stone, stucco, metal; CC0
+  scans in `public/buildings`, `three/buildingLook.ts`), painted the building's color where siding
+  is painted, and photographed roofing laid along the slopes (shingles, slate, clay tile, metal,
+  wood shakes), picked with photo swatches in the building panel. Photo roofs stay an option.
+- [x] Real 3D windows from the automatic layout (glass that reflects the sky) in place of windows
+  painted on the walls; a marked door spot still gets its door.
+- Neighbors' buildings keep the light painted facade (context, many of them, cheap to draw).
 
 ## Phase 5: what stands in a camera's way
 

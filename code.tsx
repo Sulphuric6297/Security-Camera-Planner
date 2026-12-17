@@ -91,6 +91,18 @@ import type { SiteView } from "./src/viewport/SiteView";
 import type { ContextInfo, ViewCallbacks, ViewDoc, ViewTool } from "./src/viewport/types";
 import { planSvg } from "./src/lib/planSvg";
 import { SPECIES, specOf, speciesOfPreset } from "./src/three/ezShapes";
+import { ROOFING_SCAN, SIDING_SCAN, scanUrl } from "./src/three/buildingLook";
+import type { RoofingKind, SidingKind } from "./src/types";
+
+/** What a building's walls and roof can be covered in (photographed, three/buildingLook). */
+const SIDING_CHOICES: { id: SidingKind; label: string }[] = [
+  { id: "lap", label: "Lap siding" }, { id: "board", label: "Board" }, { id: "brick", label: "Brick" },
+  { id: "stone", label: "Stone" }, { id: "stucco", label: "Stucco" }, { id: "metal", label: "Metal" }
+];
+const ROOFING_CHOICES: { id: RoofingKind; label: string }[] = [
+  { id: "shingles", label: "Shingles" }, { id: "slate", label: "Slate" }, { id: "clay", label: "Clay tile" },
+  { id: "metal", label: "Metal" }, { id: "shakes", label: "Wood shakes" }
+];
 import { variantOf } from "./src/three/treeKit";
 import { buildingWallSegments, buildingWorldPoints, cameraPlanPosition, cameraUnderRoof, heightAt, mountCandidates, nearestWall, roofObstacles, buildingLocalPoints, toBuildingLocal } from "./src/lib/planGeom";
 import { cableRuns, cableSummary } from "./src/lib/cabling";
@@ -6734,6 +6746,42 @@ export default function SecurityPlanner() {
                               aria-label="Roof slope (inches per foot)"
                             />
                           </label>
+                        )}
+                        {(b.mine ?? !b.importSource) && !b.openSides && (
+                          <>
+                            <div className="text-[11px] font-semibold text-slate-300">Walls</div>
+                            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Siding" data-testid="building-siding">
+                              {SIDING_CHOICES.map(c => {
+                                const on = (b.siding ?? "lap") === c.id;
+                                return (
+                                  <button key={c.id} type="button" aria-pressed={on} title={c.label}
+                                    onClick={() => { updateItem(b.id, { siding: c.id } as Partial<BuildingItem>); setTimeout(() => saveHistory(), 50); }}
+                                    className={`flex items-center gap-1.5 p-1 rounded-lg text-[11px] font-semibold border text-left ${on ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100" : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}>
+                                    <span className="w-5 h-5 rounded shrink-0 bg-cover bg-center border border-black/30" style={{ backgroundImage: `url(${scanUrl(SIDING_SCAN[c.id])})` }} />
+                                    <span className="truncate">{c.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {(b.roofType ?? "auto") !== "flat" && !(roofPhoto && backgroundImg) && (
+                              <>
+                                <div className="text-[11px] font-semibold text-slate-300">Roofing</div>
+                                <div className="grid grid-cols-3 gap-1" role="group" aria-label="Roofing" data-testid="building-roofing">
+                                  {ROOFING_CHOICES.map(c => {
+                                    const on = (b.roofing ?? "shingles") === c.id;
+                                    return (
+                                      <button key={c.id} type="button" aria-pressed={on} title={c.label}
+                                        onClick={() => { updateItem(b.id, { roofing: c.id } as Partial<BuildingItem>); setTimeout(() => saveHistory(), 50); }}
+                                        className={`flex items-center gap-1.5 p-1 rounded-lg text-[11px] font-semibold border text-left ${on ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100" : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}>
+                                        <span className="w-5 h-5 rounded shrink-0 bg-cover bg-center border border-black/30" style={{ backgroundImage: `url(${scanUrl(ROOFING_SCAN[c.id])})` }} />
+                                        <span className="truncate">{c.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
+                          </>
                         )}
                         <p className="text-[11px] text-slate-400">
                           {b.gableWalls ? "Custom roof ends. " : ""}Click the little roof shapes beside each wall on the map to make that end a gable <span className="text-purple-300">▲</span> or a hip.

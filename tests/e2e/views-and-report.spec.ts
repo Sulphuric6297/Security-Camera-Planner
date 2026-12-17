@@ -55,7 +55,7 @@ test.describe("3D, camera views and report", () => {
       page.evaluate(() => {
         const out: { id: string; kind: string; photo: boolean }[] = [];
         (window as any).__scpThree().scene.traverse((o: any) => {
-          if (o.name === "building-roof") out.push({ id: o.userData.itemId, kind: o.userData.roofKind, photo: !!o.material.map });
+          if (o.name === "building-roof") out.push({ id: o.userData.itemId, kind: o.userData.roofKind, photo: !!o.userData.photo });
         });
         return out;
       });
@@ -106,6 +106,28 @@ test.describe("3D, camera views and report", () => {
       s.setField("items", s.items.map((i: any) => (i.id === id ? { ...i, y: i.y + 100 } : i)));
     }, door.id);
     await expect.poll(scene).toEqual({ walls: true, doors: 0 });
+  });
+
+  test("your house has photographed siding and roofing, picked in its panel, and real windows", async ({ page }) => {
+    await placeWithKey(page, "b", 0.5, 0.5);
+    const [house] = await itemsOfType(page, "building");
+    const look = () => page.evaluate(id => {
+      let walls = "", roof = "", windows = 0;
+      (window as any).__scpThree().scene.traverse((o: any) => {
+        if (o.userData.itemId !== id && o.parent?.userData.itemId !== id) return;
+        if (o.name === "building-walls") walls = String(o.material.map?.image?.src ?? "").split("/").pop() ?? "";
+        if (o.name === "building-roof") roof = String(o.material.map?.image?.src ?? "").split("/").pop() ?? "";
+        if (o.name === "building-opening") windows++;
+      });
+      return { walls, roof, windows };
+    }, house.id);
+    // Lap siding and shingles by default, and the automatic windows as real ones (a 50 x 36 ft house: 14)
+    await expect.poll(look, { timeout: 15_000 }).toEqual({ walls: "lap.jpg", roof: "shingles.jpg", windows: 14 });
+    await page.getByTestId("building-siding").getByRole("button", { name: "Brick" }).click();
+    await page.getByTestId("building-roofing").getByRole("button", { name: "Metal" }).click();
+    await expect.poll(look, { timeout: 15_000 }).toMatchObject({ walls: "brick.jpg", roof: "roofmetal.jpg" });
+    const [after] = await itemsOfType(page, "building");
+    expect([after.siding, after.roofing]).toEqual(["brick", "metal"]);
   });
 
   test("the camera view is a window you can move and resize; it starts centered", async ({ page }) => {

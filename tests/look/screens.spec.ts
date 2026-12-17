@@ -503,3 +503,27 @@ test("ground and sky", async ({ page }) => {
   await page.waitForTimeout(800);
   await shot(page, "71-ground-sky-3d");
 });
+
+test("house materials", async ({ page }) => {
+  // A house with its automatic windows, seen unselected in 3D and through a camera on a pole in the yard
+  await placeWithKey(page, "b", 0.5, 0.4);
+  await page.keyboard.press("Escape");
+  await placeWithKey(page, "c", 0.5, 0.85);
+  await page.keyboard.press("Escape");
+  const [b] = await itemsOfType(page, "building");
+  const [cam] = await itemsOfType(page, "camera");
+  await page.evaluate(([b, cam]) => {
+    const s = (window as any).__scpProject();
+    s.setField("items", (prev: any[]) => prev.map((i: any) => (i.id === cam.id ? { ...i, x: b.x - 10, y: b.y + b.height / 2 + 38, rotation: -80, pitch: -4, height: 6, mount: { type: "free", height: 6 } } : i)));
+  }, [b, cam] as const);
+  await page.evaluate(() => (window as any).__scpSelect(null));
+  await page.keyboard.press("3");
+  await page.waitForTimeout(600);
+  await page.evaluate(b => (window as any).__scpView.fitBounds({ minX: b.x - 40, maxX: b.x + 40, minY: b.y - 30, maxY: b.y + 45 }, { animate: false }), b);
+  await page.waitForTimeout(1500);
+  await shot(page, "72-house-3d");
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  await page.getByRole("button", { name: "Look through this camera" }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, "73-house-pov");
+});

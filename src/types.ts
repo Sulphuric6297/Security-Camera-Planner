@@ -149,6 +149,11 @@ export interface Opening {
 
 export interface BuildingItem extends BaseItem {
   type: "building";
+  /** What its walls are covered in (unset: lap siding), painted its color where siding is painted. */
+  siding?: SidingKind;
+  /** What its roof is covered in (unset: shingles), and the roof's own color (unset: the roofing's). */
+  roofing?: RoofingKind;
+  roofColor?: string;
   importSource?: "osm"; // Footprint imported from OpenStreetMap (replaced on re-import)
   /** One of the user's own buildings (cameras can be mounted on it). Unset: buildings the user drew are, imported ones aren't. */
   mine?: boolean;
@@ -240,6 +245,10 @@ export interface ImageItem extends BaseItem {
 
 
 export type PavingKind = "driveway" | "walkway" | "patio";
+/** A building's walls: the photographed siding they're covered in (three/buildingLook). */
+export type SidingKind = "lap" | "board" | "brick" | "stone" | "stucco" | "metal";
+/** A building's roof covering (three/buildingLook). */
+export type RoofingKind = "shingles" | "slate" | "clay" | "metal" | "shakes";
 export type PavingSurface = "asphalt" | "concrete" | "gravel" | "pavers";
 /** A driveway, walkway or patio: a paved shape lying on the ground (it follows the terrain). */
 export interface PavingItem extends BaseItem {

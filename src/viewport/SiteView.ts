@@ -34,6 +34,7 @@ import { create3dTree, getTreeSignature } from "../three/trees";
 import { ezReady } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
 import { softenShadows } from "../three/softShadows";
+import { onLookLoaded } from "../three/buildingLook";
 import { Grass, type GrassQuality } from "../three/grass";
 import { grassMaps, grassTerrain } from "./grassMaps";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
@@ -364,6 +365,8 @@ export class SiteView {
       this.invalidate(true);
     }));
 
+    // A wall's or roof's photographed scan came in: draw again with it
+    this.disposers.push(onLookLoaded(() => { this.shadowsDirty = true; this.invalidate(true); }));
     // The tree grower loaded: grow the real trees in place of the hand-built ones standing in
     let live = true;
     this.disposers.push(() => { live = false; });
@@ -1321,7 +1324,7 @@ export class SiteView {
       case "building": {
         const b = item as BuildingItem;
         const doors = this.doorsFor(b).map(d => [Math.round(d.x * 10), Math.round(d.y * 10)]);
-        return JSON.stringify([b.points, b.width, b.height, b.wallHeight, b.roofType, b.color, !!b.openSides, b.openParts ?? null, b.openings ?? null, b.gableWalls ?? null, b.roofPitch ?? null, b.floorHeight ?? null, doc.roofPhoto && !!this.ground.photo, doc.roofPhoto ? [b.x, b.y, b.rotation, doc.background.rect] : 0, doc.unitsPerFoot, doors]);
+        return JSON.stringify([b.points, b.width, b.height, b.wallHeight, b.roofType, b.color, !!b.openSides, b.openParts ?? null, b.openings ?? null, b.gableWalls ?? null, b.roofPitch ?? null, b.floorHeight ?? null, doc.roofPhoto && !!this.ground.photo, doc.roofPhoto ? [b.x, b.y, b.rotation, doc.background.rect] : 0, doc.unitsPerFoot, doors, b.siding ?? null, b.roofing ?? null, b.roofColor ?? null, b.mine ?? !b.importSource]);
       }
       case "tree": return getTreeSignature(item as TreeItem) + item.id;
       case "parking": return `${getCarSignature(item as ParkingItem)}|${vehicleModelsVersion()}`;
