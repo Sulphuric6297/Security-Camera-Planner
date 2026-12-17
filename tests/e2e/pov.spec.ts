@@ -199,6 +199,7 @@ test.describe("looking through a camera", () => {
   });
 
   test("Night shows the camera's infrared picture: dark beyond its reach, black and white", async ({ page }) => {
+    test.setTimeout(180_000); // an import, then day and night camera pictures drawn in software (slow without a GPU)
     await importSite(page);
     await page.keyboard.press("Escape");
     await placeWithKey(page, "c", 0.5, 0.5);
