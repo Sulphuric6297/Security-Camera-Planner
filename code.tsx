@@ -80,6 +80,7 @@ import { OPEN_PART_DEFAULTS, hasRailing, insetParts, nearestEdge, nearestSide, o
 import { spotsFromBuildings, protectFrom, type ProtectFrom } from "./src/lib/protectSpots";
 import { findModel, loadCatalog } from "./src/lib/cameraCatalog";
 import { afternoonAt, sunPosition } from "./src/lib/sun";
+import { mountAdvice, type MountAdvice } from "./src/lib/mountAdvice";
 import { FLOOR_PRESETS, OPENING_DEFAULTS, STORY_PRESETS, autoOpenings, floorOf, isDoor, openingAt, openingPlace, openingPoint, pastedOpening, placeOpening, storiesOf, storyPresetOf, wallForStories, wallPieces, withFloorHeight } from "./src/lib/openings";
 import { doorsOnWalls } from "./src/three/buildings";
 import { buildingRoofKind, gableWallsOf, toggleGableWall } from "./src/three/buildingMesh";
@@ -3626,7 +3627,7 @@ export default function SecurityPlanner() {
   // What a camera gets: its setup, and how well it sees each spot it is the best camera for.
   const cameraDetails = (cam: CameraItem | null) => {
     if (!cam) return [];
-    const lines: { text: string; tone?: "good" | "warn" | "bad" }[] = [];
+    const lines: { text: string; tone?: "good" | "warn" | "bad"; fix?: MountAdvice["fix"] }[] = [];
     const heightFt = Math.round(cam.mount?.height ?? cam.height ?? DEFAULT_CAMERA_HEIGHT_FT);
     const res = RESOLUTION_PRESETS.find(r => r.width === (cam.resolutionWidth ?? DEFAULT_RESOLUTION_WIDTH))?.label ?? `${cam.resolutionWidth}px`;
     lines.push({ text: `${Math.round(getCameraHFov(cam))}° wide · ${res} · ${heightFt} ft up · tilted ${Math.abs(Math.round(cam.pitch ?? DEFAULT_CAMERA_PITCH))}° down` });
@@ -3641,11 +3642,19 @@ export default function SecurityPlanner() {
       });
     });
     if (!mine.length && targetItems.length) lines.push({ text: "Not the best camera for any marked spot", tone: "warn" });
+    // How it's mounted: too high or steep for faces, a doorbell off its height, facing a low sun
+    const upf = planGeoRef?.unitsPerFoot ?? 1;
+    lines.push(...mountAdvice({
+      heightFt: cam.mount?.height ?? cam.height ?? DEFAULT_CAMERA_HEIGHT_FT,
+      pitch: cam.pitch ?? DEFAULT_CAMERA_PITCH,
+      hFov: getCameraHFov(cam),
+      rotation: cam.rotation,
+      mountPreset: cam.mountPreset,
+      faceSpots: mine.filter(t => (t.goal ?? "recognize") === "identify").map(t => ({ label: t.label, distanceFt: Math.hypot(t.x - cam.x, t.y - cam.y) / upf })),
+      sun: sunNow
+    }));
     return lines;
   };
-  const povDetails = povCamera && povNight
-    ? [{ text: `Night: infrared lights about ${Math.round(povCamera.irRangeFt ?? DEFAULT_IR_RANGE_FT)} ft (black and white)` }, ...cameraDetails(povCamera)]
-    : cameraDetails(povCamera);
 
   const blindSpots = useMemo(() => {
     if (!showBlindSpots || viewMode === "nvr") return null;
@@ -3722,6 +3731,10 @@ export default function SecurityPlanner() {
     // Recomputed each minute for "now", and whenever the chosen time changes
     [siteLocation, sunAt]
   );
+  // (the camera view's verdict, which reads the sun)
+  const povDetails = povCamera && povNight
+    ? [{ text: `Night: infrared lights about ${Math.round(povCamera.irRangeFt ?? DEFAULT_IR_RANGE_FT)} ft (black and white)` }, ...cameraDetails(povCamera)]
+    : cameraDetails(povCamera);
   const viewDoc = useMemo<ViewDoc>(() => ({
     items,
     canvas: canvasSize,
@@ -7379,7 +7392,22 @@ export default function SecurityPlanner() {
                 <>
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-1" data-testid="camera-verdict">
                   {cameraDetails(selectedItem as CameraItem).map((d, i) => (
-                    <div key={i} className={`text-xs ${d.tone === "good" ? "text-emerald-300" : d.tone === "warn" ? "text-amber-300" : d.tone === "bad" ? "text-red-300" : "text-slate-300"}`}>{d.text}</div>
+                    <div key={i} className={`text-xs ${d.tone === "good" ? "text-emerald-300" : d.tone === "warn" ? "text-amber-300" : d.tone === "bad" ? "text-red-300" : "text-slate-300"}`}>
+                      {d.text}
+                      {d.fix && (
+                        <button
+                          onClick={() => {
+                            const cam = selectedItem as CameraItem;
+                            if (d.fix!.heightFt !== undefined) setCameraMountHeight(cam, d.fix!.heightFt);
+                            if (d.fix!.pitch !== undefined) updateItem(cam.id, { pitch: d.fix!.pitch });
+                            setTimeout(() => saveHistory(), 50);
+                          }}
+                          className="ml-1.5 px-1.5 py-0.5 rounded-md border border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 text-[11px] font-semibold"
+                        >
+                          {d.fix.label}
+                        </button>
+                      )}
+                    </div>
                   ))}
                   <button onClick={() => lookThrough(selectedItem.id)} className="mt-1.5 w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">
                     <Eye className="w-4 h-4" /> Look through this camera

@@ -1,4 +1,32 @@
+import { test as pure, expect as pureExpect } from "@playwright/test";
+import { mountAdvice, type MountInput } from "../../src/lib/mountAdvice";
 import { test, expect, drag, handleCenter, itemBox, itemsOfType, placeWithKey, screenOf } from "./fixtures";
+
+// A 90° camera 9 ft up, tilted 20° down, looking east (compass 90°)
+const mount = (over: Partial<MountInput> = {}): MountInput => ({ heightFt: 9, pitch: -20, hFov: 90, rotation: 0, faceSpots: [], sun: null, ...over });
+
+pure.describe("mounting advice (pure logic)", () => {
+  pure("nothing to say about a usual wall camera", () => {
+    pureExpect(mountAdvice(mount({ faceSpots: [{ label: "Door 1", distanceFt: 15 }] }))).toEqual([]);
+  });
+  pure("a face spot seen from too steep above: tops of heads, and how low to mount it", () => {
+    const [a] = mountAdvice(mount({ heightFt: 14, faceSpots: [{ label: "Door 1", distanceFt: 6 }] }));
+    pureExpect(a.text).toMatch(/^Door 1: seen from \d+° above, mostly the tops of heads/);
+    // 6 ft away, 30° from above: a head 5.5 ft up + tan 30° × 6 ≈ 9 ft
+    pureExpect(a.fix?.heightFt).toBe(8);
+  });
+  pure("too high for faces even when not steep; a doorbell off its height; tilted to the ground", () => {
+    pureExpect(mountAdvice(mount({ heightFt: 16, faceSpots: [{ label: "Gate", distanceFt: 40 }] }))[0].fix?.heightFt).toBe(9);
+    pureExpect(mountAdvice(mount({ mountPreset: "doorbell", heightFt: 8 }))[0].fix?.heightFt).toBe(4);
+    pureExpect(mountAdvice(mount({ mountPreset: "doorbell", heightFt: 4 }))).toEqual([]);
+    pureExpect(mountAdvice(mount({ pitch: -60 }))[0].fix?.pitch).toBe(-25);
+  });
+  pure("facing a low sun warns of glare; a high sun or one behind it doesn't", () => {
+    pureExpect(mountAdvice(mount({ sun: { azimuth: 95, altitude: 10 } }))[0].text).toMatch(/low sun/);
+    pureExpect(mountAdvice(mount({ sun: { azimuth: 95, altitude: 50 } }))).toEqual([]);
+    pureExpect(mountAdvice(mount({ sun: { azimuth: 270, altitude: 10 } }))).toEqual([]);
+  });
+});
 
 test.describe("cameras", () => {
   test("aim handle points the camera where it is dragged (rotation and tilt)", async ({ page }) => {
@@ -44,6 +72,18 @@ test.describe("cameras", () => {
     await drag(page, edge, { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r }, 6);
     const [wider] = await itemsOfType(page, "camera");
     expect(wider.hFov).toBeGreaterThan(cam.hFov + 20);
+  });
+
+  test("a doorbell camera mounted too high says so, and its fix puts it at 4 ft", async ({ page }) => {
+    await placeWithKey(page, "c", 0.5, 0.5);
+    await page.getByRole("button", { name: "Doorbell" }).click();
+    const [cam] = await itemsOfType(page, "camera");
+    await page.evaluate(id => (window as any).__scpProject().setField("items", (prev: any[]) => prev.map(i => (i.id === id ? { ...i, height: 8, mount: { ...(i.mount ?? { type: "free" }), height: 8 } } : i))), cam.id);
+    const verdict = page.getByTestId("camera-verdict");
+    await expect(verdict).toContainText("A doorbell camera sees faces best about 4 ft up");
+    await verdict.getByRole("button", { name: "Set to 4 ft" }).click();
+    await expect.poll(async () => (await itemsOfType(page, "camera"))[0].height).toBe(4);
+    await expect(verdict).not.toContainText("doorbell camera sees faces best");
   });
 
   test("dragging a camera next to a wall mounts it there", async ({ page }) => {

@@ -188,7 +188,8 @@ test.describe("looking through a camera", () => {
       const g = c.getContext("2d");
       const d = g.getImageData(0, 0, 320, 180).data;
       let sky = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i + 1] && d[i + 2] > 150) sky++;
+      // (a daylight sky, photographed: bright, blue to grey-white, never green)
+      for (let i = 0; i < d.length; i += 4) if (d[i + 2] >= d[i + 1] - 4 && (d[i] + d[i + 1] + d[i + 2]) / 3 > 120) sky++;
       return { width: c.width, height: c.height, skyShare: sky / (d.length / 4) };
     }, cam.id);
     expect(shot.width).toBe(320);
