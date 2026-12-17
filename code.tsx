@@ -76,7 +76,7 @@ import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
-import { groundOnGrid, grownTree } from "./src/lib/lidar";
+import { groundOnGrid, grownTree, type LidarTree as LidarTreeT } from "./src/lib/lidar";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchMapped, type OsmFeature } from "./src/lib/geo/osm";
 import { fetchWater, inUS } from "./src/lib/geo/usgov";
@@ -174,6 +174,9 @@ export default function SecurityPlanner() {
   const [importOsm, setImportOsm] = useState(true);
   // The measured trees grown by the years since the survey was flown (GlideLine's), on by default
   const [growTrees, setGrowTrees] = useState(true);
+  // The measured trees' settings (GlideLine's): the smallest brought in (ft), and their crowns' size
+  const [treeMinFt, setTreeMinFt] = useState(0);
+  const [crownScale, setCrownScale] = useState(1);
   const [buildingCandidates, setBuildingCandidates] = useState<BuildingCandidate[]>([]);
   const [buildingScan, setBuildingScan] = useState<{ state: "idle" | "loading" | "done" | "error"; message: string }>({ state: "idle", message: "" });
   // Lining the found footprints up with the photo: automatic, with manual nudges as a fallback.
@@ -1439,7 +1442,8 @@ export default function SecurityPlanner() {
       // (grown by the years since the survey, where it's older than today: trees keep growing)
       const surveyYearNow = lidar?.surveys[0]?.year ?? 0;
       const grownYears = lidar && growTrees && surveyYearNow ? Math.max(0, new Date().getFullYear() - surveyYearNow) : 0;
-      const measuredTrees = lidar ? lidarTreeItems(grownYears ? lidar.trees.map(t => grownTree(t, grownYears)) : lidar.trees, area, unitsPerFoot) : [];
+      const tuned = (lidar?.trees ?? []).map(t => (grownYears ? grownTree(t, grownYears) : t)).filter(t => t[2] >= treeMinFt).map(([x, y, h, r, c]): LidarTreeT => [x, y, h, r * crownScale, c]);
+      const measuredTrees = lidar ? lidarTreeItems(tuned, area, unitsPerFoot) : [];
       // The bushes the survey measured (GlideLine's): foundation shrubs that hide doors and windows
       const bushCount = lidar?.bushes?.length ?? 0;
       for (const [x, y, h, r] of lidar?.bushes ?? []) {
@@ -5101,6 +5105,10 @@ export default function SecurityPlanner() {
           onOsm={setImportOsm}
           growTrees={growTrees}
           onGrowTrees={setGrowTrees}
+          treeMinFt={treeMinFt}
+          onTreeMinFt={setTreeMinFt}
+          crownScale={crownScale}
+          onCrownScale={setCrownScale}
           survey={surveyHere}
           exaggeration={elevationExaggeration}
           onExaggeration={setElevationExaggeration}

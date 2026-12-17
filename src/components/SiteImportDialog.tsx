@@ -70,6 +70,11 @@ export function SiteImportDialog(p: {
   /** The measured trees grown by the years since the survey. */
   growTrees: boolean;
   onGrowTrees: (v: boolean) => void;
+  /** The measured trees' settings: the smallest brought in (ft; 0: all it finds), their crowns' size. */
+  treeMinFt: number;
+  onTreeMinFt: (v: number) => void;
+  crownScale: number;
+  onCrownScale: (v: number) => void;
   /** The newest LiDAR survey over the frame (null: none; undefined: still looking). */
   survey: { year: number } | null | undefined;
   exaggeration: number;
@@ -262,6 +267,29 @@ export function SiteImportDialog(p: {
             <input type="checkbox" className="mt-0.5 accent-emerald-500" checked={p.growTrees} onChange={e => p.onGrowTrees(e.target.checked)} aria-label="Grow the measured trees to today" />
             <span><span className="font-semibold text-slate-200">Grow the measured trees to today</span><br />The survey was flown in {p.survey.year}; trees have grown since (about 2 ft a year while young).</span>
           </label>
+        )}
+        {p.survey && (
+          <div data-testid="measured-trees">
+            <div className="font-semibold text-slate-200 mb-1">Measured trees</div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-24 shrink-0">Smallest</span>
+              <div className="grid grid-cols-4 gap-1 flex-1" role="radiogroup" aria-label="Smallest measured tree">
+                {[0, 20, 25, 30].map(v => (
+                  <button type="button" role="radio" aria-checked={p.treeMinFt === v} key={v} onClick={() => p.onTreeMinFt(v)}
+                    className={`py-1 rounded-lg text-[11px] font-semibold ${p.treeMinFt === v ? "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/50" : "bg-white/[0.05] text-slate-300 hover:bg-white/10"}`}>{v ? `${v} ft` : "All"}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-24 shrink-0">Crowns</span>
+              <div className="grid grid-cols-3 gap-1 flex-1" role="radiogroup" aria-label="Measured crowns">
+                {[[0.8, "Smaller"], [1, "As measured"], [1.2, "Fuller"]].map(([v, l]) => (
+                  <button type="button" role="radio" aria-checked={p.crownScale === v} key={String(v)} onClick={() => p.onCrownScale(v as number)}
+                    className={`py-1 rounded-lg text-[11px] font-semibold ${p.crownScale === v ? "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/50" : "bg-white/[0.05] text-slate-300 hover:bg-white/10"}`}>{l}</button>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
         <div>
           <div className="font-semibold text-slate-200 mb-1">Your own map image</div>

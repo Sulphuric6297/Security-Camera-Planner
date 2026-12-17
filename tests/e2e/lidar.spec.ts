@@ -110,12 +110,17 @@ test("the measured trees as the survey found them, with Grow to today switched o
   await expect(page.getByTestId("bring-trees")).toContainText("2021 survey");
   await page.getByTestId("import-more").locator("summary").click();
   await page.getByLabel("Grow the measured trees to today").uncheck();
+  // (and their crowns a fifth fuller: the measured trees' settings)
+  await page.getByRole("radiogroup", { name: "Measured crowns" }).getByRole("radio", { name: "Fuller" }).click();
   await page.getByTestId("import-site").click();
   const summary = await siteReady(page);
   expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
   const trees = await itemsOfType(page, "tree");
-  const tallest = Math.max(...TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140).map(([, , h]) => h * FT));
+  const inSite = TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140);
+  const tallest = Math.max(...inSite.map(([, , h]) => h * FT));
   expect(Math.abs(Math.max(...trees.map(t => t.height)) - tallest)).toBeLessThan(3);
+  const widest = Math.max(...inSite.filter(([e, n]) => !(e === 30 && n === 20)).map(([, , , r]) => r * FT));
+  expect(Math.abs(Math.max(...trees.map(t => t.radius)) - widest * 1.2)).toBeLessThan(6);
 });
 
 test("import brings in the trees measured from the air at their real height, in place of the photo's; re-import replaces them", async ({ page }) => {

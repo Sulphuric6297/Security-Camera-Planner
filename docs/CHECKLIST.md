@@ -116,7 +116,7 @@ Import and data:
       kept on re-import (`signOf`, `freshOnly`, `importHand.ts`)
 - [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
 - [ ] Trees grown by the years since the survey, and the measured trees' settings
-      (`MeasuredTrees.tsx`, `grownTree`) — growth to today built (on by default, a switch under More options), in PR #3; the other settings (min height, crown size) not yet
+      (`MeasuredTrees.tsx`, `grownTree`) — growth to today (on by default), the smallest tree and crown size, all under More options: built, in PR #3
 - [x] ~~Backyard pools found on the photo~~ left out: a pool doesn't stand in a camera's way, and mapped
       pools come in from OpenStreetMap
 - [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`)
