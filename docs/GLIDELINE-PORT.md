@@ -79,18 +79,19 @@ in the browser (before/after screenshots), the full suite run by CI on the pull 
   under 15 ft aren't found (GlideLine's threshold).
 - Stands of trees on the photo and OpenStreetMap woods brought in as woods.
 
-## Phase 7: easier to use (GlideLine's interaction work)
+## Phase 7: easier to use (GlideLine's interaction work), designed into this app (done but one)
 
-- Phones and tablets: the map is the screen, steps in a bar, the panel in a bottom sheet
-  (`components/mobile/`), 44 px targets, long-press menus, drawing by taps with Done/Undo.
-- Drag a box (or Shift+drag) to pick several things; move, nudge, duplicate, lock and delete
-  them together (one undo step each).
-- Go to (Ctrl+K or /): a camera, a spot to protect, a building or a step by name.
+GlideLine's pieces are built around its own panels, so they were designed into this app's
+interface in phase 8 rather than copied:
+- [x] Phones: the map is the screen, the steps and the selection's panel a bottom sheet (three
+  heights, big step buttons), the selection brought into view above it.
+- [x] Go to (Ctrl+K, / or the More menu): a camera, a spot, a building or a step by name.
+- Deferred: drag a box to pick several things (Shift+drag already rotates the map here; see
+  `docs/REDESIGN.md`, round 2).
 
-## Phase 8: research and design the whole app around it
+## Phase 8: research and design the whole app around it (done; see docs/REDESIGN.md, round 2)
 
-- Research what makes a great tool for planning home and small-business cameras: what people
-  need to decide (where, which camera, will it see faces/plates, what's blocked, at night),
-  where today's tools lose them, and how the best planning and 3D tools stay easy.
-- Redesign the UI and UX around the findings and the guiding principle; update
-  `docs/REDESIGN.md` with the research and the design, then build it step by step.
+- [x] Research: competitors (a browser 3D planner aimed at installers, desktop tools),
+  homeowners' commonest mistakes, progressive disclosure, map apps on phones.
+- [x] Built: daylight by default; everything that blocks views in the Buildings step; mounting
+  advice with one-click fixes; one Map panel; the phone layout; Go to.
