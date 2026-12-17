@@ -255,9 +255,13 @@ test.describe("What's mapped around the home (OpenStreetMap)", () => {
     // The checklist's row and the card said so; they're in the 3D scene
     await page.getByRole("tab", { name: "3D" }).click();
     await expect.poll(() => page.evaluate(() => { let n = 0; (window as any).__scpThree()?.scene.traverse((o: any) => { if (o.name === "pond-water" || o.name === "street-light") n++; }); return n; }), { timeout: 30_000 }).toBeGreaterThan(1);
+    // A fence changed by hand (made 8 ft) is kept as it is on the next import, not brought in again
+    await page.evaluate(() => { const s = (window as any).__scpProject(); s.setField("items", s.items.map((i: any) => (i.kind === "fence" && i.fenceStyle === "boards" ? { ...i, fenceHeight: 8 } : i))); });
     // Again: replaced, not doubled
     await page.getByRole("tab", { name: "2D" }).click();
     await importSite(page);
+    const fencesAgain = (await itemsOfType(page, "paving")).filter(p => p.kind === "fence");
+    expect(fencesAgain.map(f => [f.fenceStyle, f.fenceHeight]).sort()).toEqual([["boards", 8], ["hedge", 5]]);
     const again = (await itemsOfType(page, "paving")).filter(p => p.importSource === "osm");
     expect(again).toHaveLength(paving.length);
     expect((await itemsOfType(page, "tree")).filter(t => t.importSource === "osm")).toHaveLength(trees.length);

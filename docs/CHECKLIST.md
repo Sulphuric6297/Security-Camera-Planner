@@ -113,7 +113,7 @@ Import and data:
       (`geo/photoSources.ts`); woods, water and tree heights from the photo where no survey flew
       (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`)
 - [ ] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
-      kept on re-import (`signOf`, `freshOnly`, `importHand.ts`)
+      kept on re-import (`signOf`, `freshOnly`, `importHand.ts`) — hand edits kept on re-import built, in PR #3; a second review screen after fetching left out: each source has its switch before the import, buildings are reviewed on the map first, and everything that comes in can be undone or edited after (one step fewer)
 - [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
 - [ ] Trees grown by the years since the survey, and the measured trees' settings
       (`MeasuredTrees.tsx`, `grownTree`) — growth to today (on by default), the smallest tree and crown size, all under More options: built, in PR #3
@@ -129,7 +129,7 @@ The 3D scene:
 - [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`) — ponds lie level, streams follow the ground: built, in PR #3 (no carved beds)
 - [ ] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
 - [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
-      tall grass by area (`grassMaps.ts`)
+      tall grass by area (`grassMaps.ts`) — woods come in as trees, drawn instanced in camera pictures (built); underbrush, tufts and tall grass left out: a home's yard is lawn (grass blades are in), not a park's meadow
 - [x] ~~Walk the yard at eye level~~ left out: a camera placed anywhere and looked through is that view here, and what matters is what cameras see
 - [x] ~~Freestanding decks, stairs and retaining walls~~ left out: a house's decks, porches and steps
       are drawn already, and a retaining wall is the Fence tool's Wall
@@ -142,7 +142,7 @@ Editing and the interface:
 - [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
 - [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`) — the tour built (from the start card and the More menu), in PR #3; the step panel is this app's getting-started checklist
 - [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`)
-- [ ] One fast tooltip system (`tooltips.ts`)
+- [x] ~~One fast tooltip system~~ left out: the browser's own tips show the same words; GlideLine's moves every button's title, a large change for a small gain
 - [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
 - [x] ~~Feet or meters~~ left out: the app's data (USGS, FEMA) is US data, and meters are already shown
       beside feet where sizes are picked

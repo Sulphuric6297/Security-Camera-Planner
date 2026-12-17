@@ -66,6 +66,16 @@ const along = (pts: P[], step: number): P[] => {
 /** A small seeded random number source (the same site gives the same woods). */
 const seeded = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
+/** What an imported thing is like (its place, shape, kind and look), as a short code. */
+export const signOf = (i: CanvasItem) => {
+  const a = i as unknown as Record<string, unknown>;
+  const r = (v: unknown) => (typeof v === "number" ? Math.round(v * 10) / 10 : v);
+  const pts = (v: unknown) => (Array.isArray(v) ? v.map((p: { x: number; y: number }) => [r(p.x), r(p.y)]) : null);
+  return JSON.stringify([i.type, r(i.x), r(i.y), r(i.rotation), a.kind ?? a.treeType ?? null, a.label ?? null, r(a.width), r(a.height), r(a.radius), r(a.pathWidth), a.surface ?? null, a.fenceStyle ?? null, r(a.fenceHeight), pts(a.points), pts(a.path)]);
+};
+/** Signed as it came: its key (kind and where) and its signature. */
+const signed = <T extends CanvasItem>(i: T): T => ({ ...i, importKey: `${i.type}|${(i as { kind?: string }).kind ?? ""}|${Math.round(i.x)},${Math.round(i.y)}`, importSig: signOf(i) });
+
 export const osmItems = (features: OsmFeature[], site: OsmSite, opts: { trees?: P[]; buildings?: P[][] } = {}): { items: CanvasItem[]; counts: OsmCounts } => {
   const { bounds: g, area, unitsPerFoot: u } = site;
   const toPlan = (p: LatLon): P => ({
@@ -149,7 +159,7 @@ export const osmItems = (features: OsmFeature[], site: OsmSite, opts: { trees?: 
       counts.lights++;
     }
   }
-  return { items, counts };
+  return { items: items.map(signed), counts };
 };
 
 /** Where no tree stands (GlideLine's treeFree): on a road, a driveway, a walk, a parking lot, in water

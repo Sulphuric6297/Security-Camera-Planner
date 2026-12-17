@@ -80,7 +80,7 @@ import { groundOnGrid, grownTree, type LidarTree as LidarTreeT } from "./src/lib
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchMapped, type OsmFeature } from "./src/lib/geo/osm";
 import { fetchWater, inUS } from "./src/lib/geo/usgov";
-import { frontDoorAt, notATree, osmItems } from "./src/lib/osmItems";
+import { frontDoorAt, notATree, osmItems, signOf } from "./src/lib/osmItems";
 import { ROOF_COLORS, roofColorsFromPhoto } from "./src/lib/roofColors";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
@@ -1542,7 +1542,13 @@ export default function SecurityPlanner() {
           // street light's head, taken out: GlideLine's treeFree and its posts)
           const free = notATree(mapped, unitsPerFoot);
           const gone = [...measuredTrees, ...(found?.trees ?? [])].filter(t => free(t)).map(t => t.id);
-          setItems(prev => [...prev.filter(i => !((i.type === "paving" || i.type === "tree" || i.type === "pole") && (i as PavingItem | TreeItem | PoleItem).importSource === "osm") && !gone.includes(i.id)), ...mapped]);
+          // (one brought in before and changed by hand since is kept, and not brought in again)
+          const isOsm = (i: CanvasItem) => (i.type === "paving" || i.type === "tree" || i.type === "pole") && (i as PavingItem | TreeItem | PoleItem).importSource === "osm";
+          const handEdited = (i: CanvasItem) => isOsm(i) && !!i.importSig && signOf(i) !== i.importSig;
+          setItems(prev => {
+            const kept = new Set(prev.filter(handEdited).map(i => i.importKey));
+            return [...prev.filter(i => (!isOsm(i) || handEdited(i)) && !gone.includes(i.id)), ...mapped.filter(m => !kept.has(m.importKey))];
+          });
           // Your house's front door on the wall that faces the street (GlideLine's), drawn as a real
           // door and so a spot to protect; only where you haven't placed its doors and windows
           // (a door spot just outside that wall: drawn there as a door, and a spot to protect)

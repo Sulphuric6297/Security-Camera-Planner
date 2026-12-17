@@ -61,6 +61,10 @@ export type HistoryState = {
 
 export interface BaseItem {
   id: string;
+  /** Brought in by the import: where it came from (the same thing on every import) and what it was
+   * like then, so one changed by hand since is kept and not brought in again (GlideLine's signOf). */
+  importKey?: string;
+  importSig?: string;
   x: number;
   y: number;
   rotation: number; // in degrees
