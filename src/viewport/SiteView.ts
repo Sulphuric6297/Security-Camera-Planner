@@ -29,7 +29,9 @@ import { isOwnBuilding, scaledVehicle } from "../lib/items";
 import { pathPointAt, pavingFromPath } from "../lib/pavingPath";
 import { isDoor, openingPlace, snapToWall, wallPieces } from "../lib/openings";
 import { hasRailing, insetParts, movePartEdge, nearestEdge, nearestSide, openPartEdges, openPartsOf, partEntries, partFromCorners, partRoof, partSides } from "../lib/openParts";
-import { create3dCar, create3dTree, getCarSignature, getTreeSignature, resolveVehicleType } from "../three/models";
+import { create3dCar, getCarSignature, resolveVehicleType } from "../three/models";
+import { create3dTree, getTreeSignature } from "../three/trees";
+import { ezReady } from "../three/ezShapes";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
 import { doorsOnWalls } from "../three/buildings";
 import { createCameraModel } from "../three/cameraModel";
@@ -318,6 +320,16 @@ export class SiteView {
       this.shadowsDirty = true;
       this.invalidate(true);
     }));
+
+    // The tree grower loaded: grow the real trees in place of the hand-built ones standing in
+    let live = true;
+    this.disposers.push(() => { live = false; });
+    void ezReady.then(() => {
+      if (!live || !this.doc) return;
+      this.syncItems(null);
+      this.shadowsDirty = true;
+      this.invalidate(true);
+    }).catch(() => {});
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
@@ -656,6 +668,9 @@ export class SiteView {
         mesh.userData.solidMat = mesh.material;
         const fade = (m: THREE.Material) => {
           const c = m.clone();
+          // (a tree's shader tweaks aren't copied by clone: photographed leaves keep their tint)
+          c.onBeforeCompile = m.onBeforeCompile;
+          c.customProgramCacheKey = m.customProgramCacheKey;
           c.userData = { ...c.userData, shared: false };
           c.transparent = true;
           c.depthWrite = false;

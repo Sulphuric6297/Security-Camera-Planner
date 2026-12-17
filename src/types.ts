@@ -192,6 +192,23 @@ export interface TreeItem extends BaseItem {
   treeType?: 'deciduous' | 'conifer' | 'palm' | 'bush';  // Tree type
   color: string;
   importSource?: "photo"; // Found on the imported aerial photo (replaced on re-import)
+  /** Which of its kind's shapes it grows as (unset: picked from its id). */
+  variant?: number;
+  /** Its leaves' own color (unset: from `color`). */
+  leaf?: string;
+  /** Its species (three/ezShapes SPECIES ids: oak, maple, pine, spruce...); unset: its kind's usual. */
+  species?: string;
+  /** The seed it grows from: another seed, another tree of the same species. */
+  seed?: number;
+  /** Where its branches start, as a share of the trunk. */
+  crownBase?: number;
+  /** Degrees it leans, and toward which compass direction (degrees). */
+  lean?: number;
+  leanDir?: number;
+  /** Main limbs off the trunk; trunk thickness and leaves (1 = the species' usual). */
+  limbs?: number;
+  trunk?: number;
+  fullness?: number;
 }
 
 export interface ParkingItem extends BaseItem {

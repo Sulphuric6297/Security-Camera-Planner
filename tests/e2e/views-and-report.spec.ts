@@ -177,6 +177,37 @@ test.describe("3D, camera views and report", () => {
     await expect.poll(faded, { timeout: 5000 }).toBeGreaterThan(0.99);
   });
 
+  test("trees are real grown models: picking a species or New shape grows another tree", async ({ page }) => {
+    await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "t1", type: "tree", x: 400, y: 300, rotation: 0, radius: 12, height: 32, color: "#4a7a3a", treeType: "deciduous" }]));
+    await page.keyboard.press("3");
+    // The tree's close-up leaves: ez-tree's photographed leaves, not the hand-built cards
+    const leaves = () => page.evaluate(() => {
+      let found: { mat: string; geo: string } | null = null;
+      (window as any).__scpThree().scene.traverse((o: any) => {
+        if (found || o.userData.itemId !== "t1" || !o.isMesh || !String(o.material?.name).startsWith("ez-leaves")) return;
+        found = { mat: o.material.name, geo: o.geometry.uuid };
+      });
+      return found as { mat: string; geo: string } | null;
+    });
+    await expect.poll(async () => (await leaves())?.mat ?? "").toMatch(/^ez-leaves/);
+    const first = (await leaves())!.geo;
+    await page.evaluate(() => (window as any).__scpSelect("t1"));
+    const species = page.getByTestId("tree-species");
+    // (an untouched tree is one of the usual oaks or ashes)
+    await expect(species.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect(species.locator('[aria-pressed="true"]')).toHaveText(/^(Oak|Ash)$/);
+    await species.getByRole("button", { name: "Maple" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.id === "t1").species)).toBe("maple");
+    await expect.poll(async () => (await leaves())?.geo).not.toBe(first);
+    const maple = (await leaves())!.geo;
+    await page.getByTestId("tree-new-shape").click();
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__scpProject().items.find((i: any) => i.id === "t1").seed)).toBe("number");
+    await expect.poll(async () => (await leaves())?.geo).not.toBe(maple);
+    // A palm stays the hand-built palm, with no species to pick
+    await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => prev.map(i => (i.id === "t1" ? { ...i, treeType: "palm" } : i))));
+    await expect(page.getByTestId("tree-species")).toHaveCount(0);
+  });
+
   test("Camera wall shows one tile per camera", async ({ page }) => {
     await placeWithKey(page, "c", 0.3, 0.5);
     await placeWithKey(page, "c", 0.7, 0.5);

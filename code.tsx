@@ -35,7 +35,8 @@ import {
   ChevronDown,
   Target,
   Sun,
-  Route
+  Route,
+  Shuffle
 } from "lucide-react";
 import GridLayoutBase from "react-grid-layout";
 // react-grid-layout v2 ships newer props than the bundled v1 type definitions describe.
@@ -89,6 +90,8 @@ import { SiteViewport } from "./src/viewport/SiteViewport";
 import type { SiteView } from "./src/viewport/SiteView";
 import type { ContextInfo, ViewCallbacks, ViewDoc, ViewTool } from "./src/viewport/types";
 import { planSvg } from "./src/lib/planSvg";
+import { SPECIES, specOf, speciesOfPreset } from "./src/three/ezShapes";
+import { variantOf } from "./src/three/treeKit";
 import { buildingWallSegments, buildingWorldPoints, cameraPlanPosition, cameraUnderRoof, heightAt, mountCandidates, nearestWall, roofObstacles, buildingLocalPoints, toBuildingLocal } from "./src/lib/planGeom";
 import { cableRuns, cableSummary } from "./src/lib/cabling";
 import { BaseItem, BuildingItem, CameraItem, CanvasItem, DemAlignTool, DemData, HistoryState, ImageItem, LabelItem, Opening, OpeningKind, OpenPart, OpenPartKind, ParkingItem, PavingItem, PavingKind, PavingSurface, TargetItem, TerrainTool, ToolMode, TreeItem, ViewMode } from "./src/types";
@@ -7179,7 +7182,7 @@ export default function SecurityPlanner() {
                       {(['deciduous', 'conifer', 'palm', 'bush'] as const).map(type => (
                         <button
                           key={type}
-                          onClick={() => updateItem(selectedItem.id, { treeType: type })}
+                          onClick={() => updateItem(selectedItem.id, { treeType: type, species: undefined, variant: undefined, seed: undefined })}
                           className={`px-2 py-1.5 text-xs rounded capitalize transition-colors ${((selectedItem as TreeItem).treeType ?? 'deciduous') === type
                             ? 'bg-emerald-600 text-white'
                             : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
@@ -7190,6 +7193,39 @@ export default function SecurityPlanner() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Species (ez-tree's kinds) and another tree of it */}
+                  {((selectedItem as TreeItem).treeType ?? 'deciduous') !== 'palm' && (() => {
+                    const tree = selectedItem as TreeItem;
+                    const shape = tree.treeType === 'conifer' ? 'conifer' : tree.treeType === 'bush' ? 'bush' : 'broadleaf';
+                    const current = tree.species ?? speciesOfPreset(shape, specOf(shape, tree.variant ?? variantOf(tree.id, shape)).preset);
+                    return (
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold text-slate-400 uppercase">Species</label>
+                        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Species" data-testid="tree-species">
+                          {SPECIES[shape].map(sp => (
+                            <button
+                              key={sp.id}
+                              aria-pressed={current === sp.id}
+                              onClick={() => updateItem(tree.id, { species: sp.id, leaf: undefined })}
+                              className={`px-1 py-1.5 text-[11px] rounded transition-colors truncate ${current === sp.id ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                              title={sp.label}
+                            >
+                              {sp.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          onClick={() => updateItem(tree.id, { seed: Math.floor(Math.random() * 1e6), species: current, variant: undefined })}
+                          className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-slate-200"
+                          title="Grow a different tree of this species"
+                          data-testid="tree-new-shape"
+                        >
+                          <Shuffle className="w-3.5 h-3.5" /> New shape
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {/* Height Slider */}
                   <div className="space-y-2">

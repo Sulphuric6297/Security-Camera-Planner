@@ -103,6 +103,8 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <a href={c.url} target="_blank" rel="noreferrer" className="underline hover:text-slate-300">{c.title}</a> by {c.author} ({c.license})
             </span>
           ))}
+          {" · "}3D trees grown with{" "}
+          <a href="https://github.com/dgreenheck/ez-tree" target="_blank" rel="noreferrer" className="underline hover:text-slate-300">ez-tree</a> by Daniel Greenheck (MIT)
         </p>
       </div>
     </div>
