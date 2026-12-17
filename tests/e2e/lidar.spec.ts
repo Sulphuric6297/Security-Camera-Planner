@@ -1,5 +1,7 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { findBushes, groundOnGrid, grownTree, roofHeights } from "../../src/lib/lidar";
+import { missedBySurvey, standingNear, summerFills } from "../../src/lib/summerTrees";
+import { photoDateText, readPhotoRecord, seasonOf } from "../../src/lib/geo/photoDate";
 import { readFileSync } from "fs";
 import { createLazPerf } from "laz-perf";
 import { test, expect, importSite, itemsOfType, project, siteReady, terrainRelief, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
@@ -54,7 +56,7 @@ pure("trees from a LiDAR tile: each where it stands, as tall and wide as it is; 
   const deep = { bounds: [0, 0, 0, 400, 400, 400], span: 128, dataType: "laszip" };
   pureExpect(tilesFor(deep, [0, 0, 100, 100], [{ key: "0-0-0-0", points: 1e5 }, { key: "1-0-0-0", points: 2e5 }, { key: "2-0-0-0", points: 9e4 }, { key: "3-0-0-0", points: 3e4 }]).map(t => t.key)).toEqual(["0-0-0-0", "1-0-0-0"]);
   // A survey's year from its name (USGS's newer names carry a work code: A22 is 2022)
-  pureExpect(surveyYear("USGS_LPC_IL_WestCentral_2017_LAS_2019")).toBe(2019);
+  pureExpect(surveyYear("USGS_LPC_XX_Example_2017_LAS_2019")).toBe(2019);
   pureExpect(surveyYear("KY_Western_1_A22")).toBe(2022);
   pureExpect(surveyYear("KY_FullState")).toBe(0);
 });
@@ -228,5 +230,42 @@ pure.describe("bushes, buildings' heights and the ground, measured (pure logic)"
     pureExpect(Math.round(g.max - g.min)).toBe(4);
     pureExpect(g.heights["0,0"]).toBeUndefined(); // (the lowest point: zero)
     pureExpect(g.heights["30,0"]).toBeCloseTo(3, 0);
+  });
+});
+
+pure.describe("trees a bare survey missed, from the summer photo; the photo's date (pure logic)", () => {
+  pure("a photo tree is kept where the survey saw limbs but no crown, and not where it measured one or saw nothing", () => {
+    // A 100 x 100 ft canopy, 2 ft a cell: bare limbs 10 ft high round (30, 30), a measured tree at (70, 70)
+    const nx = 50, ny = 50, values = new Float32Array(nx * ny);
+    for (let j = 12; j <= 18; j++) for (let i = 12; i <= 18; i++) values[j * nx + i] = 10;
+    for (let j = 32; j <= 38; j++) for (let i = 32; i <= 38; i++) values[j * nx + i] = 30;
+    const canopy = { nx, ny, cell: 2, values };
+    const measured: LidarTree[] = [[70, 70, 30, 10, 0]];
+    const photo = [{ id: "limbs", x: 31, y: 29, r: 8 }, { id: "measured", x: 72, y: 69, r: 9 }, { id: "lawn", x: 10, y: 90, r: 6 }];
+    pureExpect(missedBySurvey(photo, measured, canopy).map(t => t.id)).toEqual(["limbs"]);
+    pureExpect(standingNear(canopy, 31, 29)).toBe(10);
+    // No canopy (an older survey's result): none kept
+    pureExpect(missedBySurvey(photo, measured, undefined)).toEqual([]);
+    // Only when the survey wasn't flown in leaf and the photo wasn't taken bare
+    pureExpect(summerFills(false, "leaf-on")).toBe(true);
+    pureExpect(summerFills(null, undefined)).toBe(true);
+    pureExpect(summerFills(true, "leaf-on")).toBe(false);
+    pureExpect(summerFills(false, "leaf-off")).toBe(false);
+  });
+
+  pure("the photo's date, season and sensor from Esri's record", () => {
+    pureExpect(seasonOf("2023-06-14", 40)).toBe("leaf-on");
+    pureExpect(seasonOf("2023-01-14", 40)).toBe("leaf-off");
+    pureExpect(seasonOf("2023-10-02", 40)).toBe("mixed");
+    pureExpect(seasonOf("2023-01-14", -35)).toBe("leaf-on");
+    pureExpect(seasonOf("2023-01-14", 10)).toBe("leaf-on");
+    const sat = readPhotoRecord([{ SRC_DATE: "20230614", SRC_RES: 0.3, SRC_DESC: "WV03" }], 40)!;
+    pureExpect(sat).toEqual({ date: "2023-06-14", season: "leaf-on", kind: "satellite", metersPerPx: 0.3 });
+    pureExpect(photoDateText(sat)).toBe("June 2023");
+    const plane = readPhotoRecord([{ SRC_DATE: "20221120", SRC_RES: 0.15, SRC_DESC: "Aerial" }, { SRC_DATE: "20230510", SRC_RES: 0.15, SRC_DESC: "Aerial" }], 40)!;
+    pureExpect(plane.kind).toBe("aerial");
+    pureExpect(plane.season).toBe("mixed");
+    pureExpect(photoDateText(plane)).toBe("November 2022 to May 2023");
+    pureExpect(readPhotoRecord([{ SRC_DATE: "", SRC_RES: 0 }], 40)).toBeNull();
   });
 });

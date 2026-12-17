@@ -130,6 +130,11 @@ export async function stubNetwork(page: Page) {
     route.fulfill(png(cached(`i${z}/${x}/${y}`, () => imageryTile(z, x, y))));
   });
   await page.route(/\/tilemap\//, route => route.fulfill(json({ adjusted: false, data: [0] })));
+  // Esri's record of its photo: taken in June 2023 by a satellite (made-up, the same everywhere)
+  await page.route(/metadata\.maptiles\.arcgis\.com\/arcgis\/rest\/services\?/, route => route.fulfill(json({ services: [{ name: "World_Imagery_Metadata_2024_r1" }, { name: "World_Imagery_Metadata_2025_r1" }] })));
+  await page.route(/World_Imagery_Metadata_2025_r1\/MapServer\/\d+\/query/, route =>
+    route.fulfill(json({ features: [{ attributes: { SRC_DATE: "20230614", SRC_RES: 0.3, SRC_DESC: "WV03" } }] }))
+  );
   // No LiDAR survey over the test site unless a test asks for one (withLidar).
   await page.route(/lidar-index\.json$/, route => route.fulfill(json({ base: "", surveys: [] })));
   // Statewide ortho + USGS: simulate "unavailable" so the fallbacks are exercised.
@@ -272,7 +277,7 @@ export async function placeWithKey(page: Page, key: string, fx: number, fy: numb
 /** A LiDAR survey over the test site: a made-up one (tests/fixtures/lidar, see make.py: gently
  * sloping ground and a few trees of known height and crown), listed in the app's index of surveys
  * and served from where USGS keeps them on AWS. */
-export const LIDAR_SURVEY = "IL_TestCounty_2021";
+export const LIDAR_SURVEY = "XX_TestCounty_2021";
 /** A made-up neighborhood mapped round the test site (meters east and north of it, roughly): the road
  * out front with its sidewalk, the driveway up to the house, a board fence along the back, a hedge
  * down the west side, a pond, a parking lot, a mapped tree, a little wood and a street light. */

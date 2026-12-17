@@ -25,7 +25,7 @@ self.onmessage = async (e: MessageEvent<LidarJob>) => {
       const m = measureSite(job.g, { dem: job.dem, outlines: job.outlines, leafOn: job.leafOn });
       // (the trees, and the bare earth it measured: the terrain where the survey covers the site)
       // (and the bushes, and each building's real heights: GlideLine's)
-      post({ id: job.id, trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground }, bushes: findBushes(m), roofs: job.outlines.map(o => roofHeights(m, o)) }, []);
+      post({ id: job.id, trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground }, canopy: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.canopy }, bushes: findBushes(m), roofs: job.outlines.map(o => roofHeights(m, o)) }, []);
     }
   } catch (err) {
     post({ id: job.id, error: String(err) }, []);

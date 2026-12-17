@@ -25,6 +25,8 @@ export type LidarSite = {
    * survey covers the whole site (then it's the terrain: about a yard apart, not 30 ft). */
   ground?: { nx: number; ny: number; cell: number; values: Float32Array };
   coversAll?: boolean;
+  /** What stands over the ground (ft, the same grid): where a bare survey still saw limbs. */
+  canopy?: { nx: number; ny: number; cell: number; values: Float32Array };
   /** Bushes (plan feet: x, y, height, radius), and each outline's real eave and ridge heights (ft),
    * in the order the outlines came (null: no building there in the survey). */
   bushes?: LidarBush[];
@@ -120,17 +122,17 @@ const workers = () => {
       return readTile(await lazReader(), new Uint8Array(await get()), ref, box);
     },
     /** The trees from the gathered points. */
-    trees: async (g: Gathered, dem: Dem | null, outlines: P[][], leafOn: boolean | null): Promise<{ trees: LidarTree[]; ground?: LidarSite["ground"]; bushes?: LidarBush[]; roofs?: LidarSite["roofs"] }> => {
+    trees: async (g: Gathered, dem: Dem | null, outlines: P[][], leafOn: boolean | null): Promise<{ trees: LidarTree[]; ground?: LidarSite["ground"]; canopy?: LidarSite["canopy"]; bushes?: LidarBush[]; roofs?: LidarSite["roofs"] }> => {
       if (!broken) {
         // (copied over, not handed over: should the worker stop, it's all still here to do)
         try {
-          return await run<{ trees: LidarTree[]; ground?: LidarSite["ground"]; bushes?: LidarBush[]; roofs?: LidarSite["roofs"] }>({ kind: "trees", g, dem, outlines, leafOn }, []);
+          return await run<{ trees: LidarTree[]; ground?: LidarSite["ground"]; canopy?: LidarSite["canopy"]; bushes?: LidarBush[]; roofs?: LidarSite["roofs"] }>({ kind: "trees", g, dem, outlines, leafOn }, []);
         } catch (err) {
           if (!broken) throw err;
         }
       }
       const m = measureSite(g, { dem, outlines, leafOn });
-      return { trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground }, bushes: findBushes(m), roofs: outlines.map(o => roofHeights(m, o)) };
+      return { trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground }, canopy: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.canopy }, bushes: findBushes(m), roofs: outlines.map(o => roofHeights(m, o)) };
     },
     close: () => pool.forEach(s => s.w.terminate())
   };
@@ -209,7 +211,7 @@ export const fetchLidar = async (ref: LidarRef, onProgress: (fraction: number) =
       Promise.resolve(opts.dem ?? null).catch(() => null),
       Promise.resolve(opts.outlines ?? []).catch(() => [] as P[][])
     ]);
-    const { trees, ground, bushes, roofs } = await pool.trees(g, dem, outlines, used[0].leafOn);
+    const { trees, ground, canopy, bushes, roofs } = await pool.trees(g, dem, outlines, used[0].leafOn);
     onProgress(1);
     // (covered all over: every 25 ft across the site, the survey's)
     let coversAll = true;
@@ -221,6 +223,7 @@ export const fetchLidar = async (ref: LidarRef, onProgress: (fraction: number) =
       trees,
       covers: (x, y) => coveredAt(g, x, y),
       ground,
+      canopy,
       coversAll,
       bushes,
       roofs

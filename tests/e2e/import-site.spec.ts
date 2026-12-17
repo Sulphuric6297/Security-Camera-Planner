@@ -41,6 +41,8 @@ test.describe("Import Site", () => {
     await expect(page.getByTestId("ready-trees")).toContainText("1");
     await expect(page.getByTestId("ready-cars")).toContainText("1");
     await expect(page.getByTestId("ready-ground")).toContainText("ft rise");
+    // When the photo was taken, and whether the trees were in leaf (Esri's record of it)
+    await expect(page.getByTestId("ready-photo")).toContainText("June 2023 · in leaf");
     // Its way into 3D
     await page.getByTestId("site-ready-look").click();
     await expect(page.getByTestId("site-ready")).toBeHidden();
