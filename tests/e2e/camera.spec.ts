@@ -29,6 +29,27 @@ pure.describe("mounting advice (pure logic)", () => {
 });
 
 test.describe("cameras", () => {
+  test("a camera placed by a street light goes up on the pole; the pole's panel puts one there too", async ({ page }) => {
+    // A street light (as the import brings one) in the middle of the plan
+    const at = await page.evaluate(() => {
+      const s = (window as any).__scpProject();
+      const x = s.canvasSize.width / 2, y = s.canvasSize.height / 2;
+      s.setField("items", [...s.items, { id: "lamp", type: "pole", kind: "light", label: "Street light", x, y, rotation: 0, height: 18 }]);
+      return { x, y };
+    });
+    const p = await screenOf(page, at.x, at.y);
+    await page.keyboard.press("c");
+    await page.mouse.click(p.x + 3, p.y + 2);
+    await expect.poll(async () => (await itemsOfType(page, "camera")).length).toBe(1);
+    const [cam] = await itemsOfType(page, "camera");
+    expect([cam.x, cam.y, cam.height, cam.mount?.type]).toEqual([at.x, at.y, 14, "free"]);
+    // From the pole's panel
+    await page.evaluate(() => (window as any).__scpSelect("lamp"));
+    await page.getByTestId("pole-camera").click();
+    await expect.poll(async () => (await itemsOfType(page, "camera")).length).toBe(2);
+    expect((await itemsOfType(page, "camera")).every(c => c.x === at.x && c.y === at.y)).toBe(true);
+  });
+
   test("aim handle points the camera where it is dragged (rotation and tilt)", async ({ page }) => {
     await placeWithKey(page, "c", 0.5, 0.5);
     const [cam] = await itemsOfType(page, "camera");

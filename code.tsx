@@ -1915,7 +1915,13 @@ export default function SecurityPlanner() {
     }
     // Under a porch, carport or open-sided building: on the wall at its back, or hung under its roof
     const under = newItem.type === "camera" ? cameraUnderRoof({ x, y }, items, planGeoRef?.unitsPerFoot ?? 1) : null;
-    if (newItem.type === "camera" && under) {
+    // Placed on (or right by) a street light or utility pole: up on the pole, at a camera's height on one
+    const upfNow = planGeoRef?.unitsPerFoot ?? 1;
+    const pole = newItem.type === "camera" ? (items.filter(i => i.type === "pole") as PoleItem[]).find(p => Math.hypot(p.x - x, p.y - y) < 4 * upfNow) : undefined;
+    if (newItem.type === "camera" && pole) {
+      const cam = newItem as CameraItem;
+      Object.assign(cam, { x: pole.x, y: pole.y, mount: { type: "free" as const }, height: Math.max(8, Math.min(14, Math.round(pole.height / upfNow) - 2)) });
+    } else if (newItem.type === "camera" && under) {
       const cam = newItem as CameraItem;
       Object.assign(cam, { x: under.x, y: under.y, rotation: under.rotation, mount: under.mount, height: under.heightFt });
       if ((cam.pitch ?? DEFAULT_CAMERA_PITCH) === DEFAULT_CAMERA_PITCH) cam.pitch = WALL_CAMERA_PITCH;
@@ -6491,6 +6497,8 @@ export default function SecurityPlanner() {
                         </button>
                       ))}
                     </div>
+                    <button onClick={() => { const cam = placeNewItemAt("add-camera", pole.x, pole.y); if (cam) setSelectedId(cam.id); setTimeout(() => saveHistory(), 30); }} data-testid="pole-camera"
+                      className="mt-2 w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Put a camera on this pole</button>
                     <label className="text-xs font-semibold text-slate-400 uppercase flex justify-between mt-2"><span>Height</span><span>{Math.round(pole.height / unitsPerFoot)} ft</span></label>
                     <input type="range" min={8} max={45} aria-label="Pole height in feet" value={Math.round(pole.height / unitsPerFoot)}
                       onChange={e => updateItem(pole.id, { height: Number(e.target.value) * unitsPerFoot } as Partial<PoleItem>)} className="w-full accent-emerald-500" />

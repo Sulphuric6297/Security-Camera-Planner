@@ -72,7 +72,7 @@ checklist while it comes in, and its count on the card after.
 - [ ] Street lights and utility poles (what lights the scene at night; poles cameras can go on) — built and tested, in PR #3
 - [ ] Buildings' mapped height, floors and roof shape used for their walls and roof — built and tested, in PR #3
 - [ ] More items from the inventory below, as listed there (section C)
-- [ ] Cameras mounted on a pole (a street light or utility pole as a mount)
+- [ ] Cameras mounted on a pole (a street light or utility pole as a mount) — built, in PR #3
 
 ## B. The main screen redesigned (requests 1 "layout", 7, 10)
 
