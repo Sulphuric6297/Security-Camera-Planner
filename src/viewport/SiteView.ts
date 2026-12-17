@@ -31,11 +31,11 @@ import { isDoor, openingPlace, snapToWall, wallPieces } from "../lib/openings";
 import { hasRailing, insetParts, movePartEdge, nearestEdge, nearestSide, openPartEdges, openPartsOf, partEntries, partFromCorners, partRoof, partSides } from "../lib/openParts";
 import { create3dCar, getCarSignature, resolveVehicleType } from "../three/models";
 import { create3dTree, getTreeSignature } from "../three/trees";
-import { ezReady } from "../three/ezShapes";
+import { ezLoaded, ezReady, leafThin } from "../three/ezShapes";
 import { PhotoSky } from "../three/photoSky";
 import { setWaterSky, waterUniforms } from "../three/water";
 import { softenShadows } from "../three/softShadows";
-import { TREES_SEEN, TREES_SHADOW, type Forest } from "../three/treeKit";
+import { Forest, TREES_SEEN, TREES_SHADOW, forestDetail, type TreeSpot } from "../three/treeKit";
 import { onPartLoaded } from "../three/fences";
 import { Grass, type GrassQuality } from "../three/grass";
 import { grassMaps, grassTerrain } from "./grassMaps";
@@ -342,6 +342,14 @@ export class SiteView {
       const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
       this.software = /swiftshader|llvmpipe|software|basic render/i.test(name);
     } catch { this.software = false; }
+    // (without a graphics card, as GlideLine does: fewer trees in full detail, lighter far ones,
+    // and no melting between versions, which draws a tree twice)
+    if (this.software) {
+      forestDetail.nearFt = 70;
+      forestDetail.melt = false;
+      leafThin.mid = [6, 2.3];
+      leafThin.far = [26, 4.6];
+    }
 
     const brushGeo = new THREE.BufferGeometry();
     brushGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(72 * 3), 3));
@@ -400,6 +408,7 @@ export class SiteView {
       this.heightsVersion++;
     }
     const groundChanged = this.ground.update(doc);
+    if (prev && prev.items !== doc.items) this.itemsChangedAt = performance.now();
     this.syncItems(prev);
     this.syncCoverage();
     this.syncBlindSpots();
@@ -920,6 +929,8 @@ export class SiteView {
     this.ground.detailActive(true);
     this.updateGrass(eye);
     this.updateForests(eye);
+    this.batchTrees(true);
+    this.treeBatch?.forest?.update(eye);
     const k = lensBarrel(hFov);
     if (k > 0.005) {
       // Wide lenses bend straight lines (barrel distortion): draw the picture off screen, then bend it.
@@ -949,6 +960,7 @@ export class SiteView {
     this.horizon.visible = false;
     this.skyDome.visible = false;
     if (this.photoSky.mesh) this.photoSky.mesh.visible = false;
+    this.batchTrees(false);
     this.scene.fog = null;
     if (night) {
       this.irLight.intensity = 0;
@@ -1002,6 +1014,8 @@ export class SiteView {
     this.disposers.forEach(d => d());
     this.endDragListeners?.();
     this.controls.dispose();
+    clearTimeout(this.batchTimer);
+    if (this.treeBatch?.forest) this.treeBatch.forest.dispose();
     this.photoSky.dispose();
     this.skyEnv?.dispose();
     this.grass.dispose();
@@ -1247,6 +1261,61 @@ export class SiteView {
     // (water mirrors the same sky, and glitters where the sun is)
     setWaterSky(rt.texture);
     waterUniforms.uSunDir.value.copy(this.skyDir);
+  }
+
+  /**
+   * Camera pictures draw the trees together, instanced by shape (GlideLine's placed-tree batch: a
+   * few dozen draws for hundreds of trees instead of one each), each exactly where and how it
+   * stands. Only for pictures: the map keeps each tree its own (picking, dragging, fading).
+   */
+  private treeBatch: { key: unknown[]; forest: Forest | null; hidden: THREE.Object3D[] } | null = null;
+  private itemsChangedAt = -Infinity;
+  private batchTimer: ReturnType<typeof setTimeout> | undefined;
+  private batchTrees(on: boolean) {
+    const doc = this.doc;
+    if (!doc) return;
+    const key = [doc.items, this.objects.size, ezLoaded(), this.heightsVersion];
+    if (!this.treeBatch || key.some((v, i) => v !== this.treeBatch!.key[i])) {
+      // (while trees are being planted, moved or painted, each draws itself: the batch is made
+      // again once the changes pause, not at every dab)
+      const since = performance.now() - this.itemsChangedAt;
+      if (on && since < 600) {
+        if (this.treeBatch) { for (const o of this.treeBatch.hidden) o.visible = true; if (this.treeBatch.forest) this.treeBatch.forest.group.visible = false; }
+        clearTimeout(this.batchTimer);
+        this.batchTimer = setTimeout(() => this.invalidate(), 650 - since);
+        return;
+      }
+      if (this.treeBatch?.forest) { this.treeBatch.forest.group.removeFromParent(); this.treeBatch.forest.dispose(); }
+      const spots: TreeSpot[] = [], hidden: THREE.Object3D[] = [];
+      for (const [, entry] of this.objects) {
+        entry.obj.traverse(o => {
+          const pool = o.userData.pool as { shape: TreeSpot["shape"]; variant: number; height: number } | undefined;
+          if (!pool || !(o as THREE.LOD).isLOD) return;
+          const near = (o as THREE.LOD).levels[0]?.object, leaves = near?.children[1] as THREE.Mesh | undefined;
+          if (!leaves) return;
+          leaves.updateWorldMatrix(true, false);
+          const at = new THREE.Vector3().setFromMatrixPosition(leaves.matrixWorld);
+          spots.push({ x: at.x, y: at.z, ground: at.y, height: pool.height, width: 0, shape: pool.shape, variant: pool.variant, tint: new THREE.Color(), turn: 0, lean: 0, matrix: leaves.matrixWorld.clone(), leaf: (leaves.material as THREE.MeshStandardMaterial).color.clone() });
+          hidden.push(o);
+        });
+      }
+      const forest = spots.length ? new Forest(spots) : null;
+      if (forest) {
+        forest.group.name = "tree-batch";
+        forest.group.visible = false;
+        this.scene.add(forest.group);
+      }
+      this.treeBatch = { key, forest, hidden };
+    }
+    const b = this.treeBatch;
+    if (!b.forest) return;
+    b.forest.group.visible = on;
+    for (const o of b.hidden) o.visible = !on;
+  }
+
+  /** Trees drawn together in the last camera picture (for tests). */
+  batchedTrees() {
+    return this.treeBatch?.forest?.counts().trees ?? 0;
   }
 
   /** Instanced trees and bushes (a hedge's): the ones near the eye in full detail, the rest lighter. */

@@ -88,6 +88,9 @@ export const create3dTree = (item: TreeItem): THREE.Group => {
   lod.addLevel(treeMeshes(shape, variant, height, w, tint, "mid", false, spec), mid);
   lod.addLevel(treeMeshes(shape, variant, height, w, tint, "far", false, spec), far);
   lod.userData.tree = true;
+  // (a tree grown from the pool's shapes, nothing of its own: camera pictures draw it with the
+  // others, instanced; see SiteView's tree batch)
+  if (!spec) lod.userData.pool = { shape, variant, height };
   // Its lean: tilted over about its foot (the plan's north is -z; the turn is undone so the lean
   // keeps its compass direction whichever way the tree is turned)
   const tilt = new THREE.Group();

@@ -225,6 +225,14 @@ test.describe("3D, camera views and report", () => {
     await page.getByTestId("tree-new-shape").click();
     await expect.poll(() => page.evaluate(() => typeof (window as any).__scpProject().items.find((i: any) => i.id === "t1").seed)).toBe("number");
     await expect.poll(async () => (await leaves())?.geo).not.toBe(maple);
+    // Looking through a camera, the trees are drawn together (instanced), the same trees
+    await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "t2", type: "tree", x: 430, y: 300, rotation: 0, radius: 10, height: 28, color: "#4a7a3a", treeType: "conifer" }, { id: "c1", type: "camera", x: 400, y: 380, rotation: -90, label: "Camera 1", description: "", fov: 90, hFov: 90, range: 200, color: "#3b82f6", pitch: -5, height: 8 }]));
+    await page.evaluate(() => (window as any).__scpSelect("c1"));
+    await page.keyboard.press("Enter");
+    // (t1 has its own seed now, so it stays itself; t2 is drawn with the batch)
+    await expect.poll(() => page.evaluate(() => (window as any).__scpView.batchedTrees())).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window as any).__scpSelect("t1"));
     // A palm stays the hand-built palm, with no species to pick
     await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => prev.map(i => (i.id === "t1" ? { ...i, treeType: "palm" } : i))));
     await expect(page.getByTestId("tree-species")).toHaveCount(0);
