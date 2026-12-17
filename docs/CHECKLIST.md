@@ -33,6 +33,11 @@ here; when one is left out on purpose, say why here. Never drop an item silently
     everythign done"
 11. "don't stop till you confirm you did everything I have asked" / "come up witha plan so that you
     don't forget. and can't forget."
+12. "also make sure to never every use any real address name or entity in the github repository.
+    ever." (**a standing rule**, checked on every diff and commit message before each push: only
+    made-up places such as "123 Main St, Springfield"; no real address, place, person or business.
+    The one kind kept, until the owner decides otherwise: credits that data licenses require
+    (map, photo and model sources), and the public LiDAR survey list the app reads to find trees.)
 
 ## Done
 
@@ -44,6 +49,9 @@ here; when one is left out on purpose, say why here. Never drop an item silently
 - [x] Phone layout, Go to, Map panel, mounting advice, daylight by default — PR #1 (7, partly)
 - [x] The import's flow: full-screen map, search, frame, What comes in, checklist, ready card — PR #2 (8)
 - [x] No self-hosting (left out on purpose) (2)
+- [x] The real city taken out of the parking-lot photo fixture (renamed, its notes and tests no
+      longer say where it is) (12)
+- [ ] Owner's decision: the license-required credits and the LiDAR survey list (12)
 
 ## A. The import brings in everything around the home (requests 1, 8, 9)
 

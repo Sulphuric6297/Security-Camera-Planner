@@ -12,7 +12,10 @@ Static React + Vite + TypeScript app, hosted on GitHub Pages. No API keys, no ba
   ZIP code, the coordinates of their property, their name or email, photos or screenshots of
   their place, or anything else personal. That covers code, tests, fixtures, docs, file names,
   commit messages, pull requests and the deployed site. The repository is public.
-- Examples, fixtures and walkthroughs use made-up places ("123 Main St, Springfield").
+- **No real address, place name, person or business anywhere in the repository, ever** (the
+  owner's standing rule): not in code, tests, fixtures, file names, docs, commits or pull requests.
+  Examples, fixtures and walkthroughs use made-up places ("123 Main St, Springfield"). Credits a
+  data license requires stay, as does the public LiDAR survey list, until the owner says otherwise.
 - The owner's own plan files and screenshots of them stay local (scratch folders, git-excluded
   `zz-*` files) and are never committed. Git authors use the owner's GitHub no-reply email.
 - A check runs on every commit (`scripts/privacy-check.mjs`, hooked up by `npm ci`): it refuses a
