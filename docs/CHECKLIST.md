@@ -87,7 +87,7 @@ real redesign: GlideLine's layout, in this app's theme, designed around the rese
 - [ ] Build the new tool bar — built, in PR #3
 - [ ] Build the new selection panel (inspector) — built, in PR #3
 - [ ] Map controls and view switch — built, in PR #3
-- [ ] Check every step (Site, Buildings, Cameras, Review, Report) on the new layout, desktop and phone
+- [ ] Check every step (Site, Buildings, Cameras, Review, Report) on the new layout, desktop and phone — checked on screen (`tests/look/steps.spec.ts`), in PR #3
 
 ## C. Everything else from GlideLine that helps (request 9)
 
@@ -102,8 +102,9 @@ Import and data:
 - [ ] LiDAR ground as the terrain (`groundOnGrid`): berms and grade changes that block views — built, in PR #3 (where a survey covers the whole site)
 - [ ] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`) — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
 - [ ] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
-- [ ] Traced buildings from Overture Maps (`geo/buildings.ts` `allBuildings`): sheds, garages, and
-      sites outside the US
+- [x] ~~Traced buildings from Overture Maps~~ left out for now: in the US, FEMA's USA Structures (already
+      in the import, checked on the map) outline every building, sheds and garages included; outside
+      the US OpenStreetMap's buildings come in. Worth adding if the app is used abroad.
 - [ ] Roof colors from the photo, building type, and the front door toward the street
       (`geo/roofColors.ts`, `buildingParts.ts`) — roof colors (and a roof color picker) and the front door built, in PR #3; building type left to the mapped tags
 - [ ] No trees on roads, paving or water, and lamp posts and poles not taken for trees
@@ -116,7 +117,8 @@ Import and data:
 - [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
 - [ ] Trees grown by the years since the survey, and the measured trees' settings
       (`MeasuredTrees.tsx`, `grownTree`) — growth to today built (on by default, a switch under More options), in PR #3; the other settings (min height, crown size) not yet
-- [ ] Backyard pools found on the photo (`geo/courtsFound.ts`)
+- [x] ~~Backyard pools found on the photo~~ left out: a pool doesn't stand in a camera's way, and mapped
+      pools come in from OpenStreetMap
 - [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`)
 
 The 3D scene:
@@ -129,7 +131,8 @@ The 3D scene:
 - [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
       tall grass by area (`grassMaps.ts`)
 - [x] ~~Walk the yard at eye level~~ left out: a camera placed anywhere and looked through is that view here, and what matters is what cameras see
-- [ ] Freestanding decks, stairs and retaining walls (`three/structures.ts`)
+- [x] ~~Freestanding decks, stairs and retaining walls~~ left out: a house's decks, porches and steps
+      are drawn already, and a retaining wall is the Fence tool's Wall
 
 Editing and the interface:
 - [ ] Your location on the map and placing a camera where you stand (`MyLocation.tsx`,
@@ -141,8 +144,9 @@ Editing and the interface:
 - [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`)
 - [ ] One fast tooltip system (`tooltips.ts`)
 - [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
-- [ ] Feet or meters (`units.ts`)
-- [ ] Lag recorder (`PerfPanel.tsx`)
+- [x] ~~Feet or meters~~ left out: the app's data (USGS, FEMA) is US data, and meters are already shown
+      beside feet where sizes are picked
+- [x] ~~Lag recorder~~ left out: a developer's tool, not for the owner
 
 Out, by the guiding principle:
 - Holes, tees, baskets, fairways, course maps, signs, flyovers, exports, the server (disc golf only)
