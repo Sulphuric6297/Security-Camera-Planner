@@ -13,6 +13,13 @@ jobs:
   test:
     # (Ubuntu 24.04 by name: this Playwright has no Chromium for 26.04, which "latest" now means)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # (eight parts, one browser each, as GlideLine runs its suite: two browsers drawing the
+        # real trees, ground and sky in software on one runner slowed each other until imports and
+        # clicks timed out)
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,14 +36,17 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
-      - name: Typecheck, build and run the full end-to-end suite
-        run: npm run check
+      - name: Typecheck and build
+        run: npm run typecheck && npm run build
+
+      - name: End-to-end tests (part ${{ matrix.shard }} of 8)
+        run: npx playwright test --shard=${{ matrix.shard }}/8
 
       - name: Upload test report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/

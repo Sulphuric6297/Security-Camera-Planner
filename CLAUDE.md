@@ -36,7 +36,8 @@ Every change is tested, **once** in full: by CI on its pull request. Don't repea
 - **While working and before pushing:** `npm run typecheck`, `npm run build`, and the spec files
   for the areas you changed (`npx playwright test tests/e2e/<area>.spec.ts`, see the table
   below). Not the whole suite: CI runs that.
-- **The pull request's CI run is the gate:** the full suite (`npm run check`) runs there. If it
+- **The pull request's CI run is the gate:** the full suite runs there (typecheck, build and the
+  end-to-end suite split eight ways, one browser per runner: drawing 3D in software is slow). If it
   fails, fix it and push; re-run locally only the failing spec files, never everything again.
 - **Never merge with a failing CI run.** If a test fails, fix the app, not the test. Change a
   test only when the intended behaviour changed, and say so in the commit message.
