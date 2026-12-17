@@ -123,7 +123,7 @@ The 3D scene:
 - [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`) — covered by the app's own paving (cut along the terrain grid; imported roads lie on the ground, seen in 3D)
 - [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather) — built, in PR #3
 - [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
-      `createAmenity`), and power lines (`parkProps.ts`)
+      `createAmenity`), and power lines (`parkProps.ts`) — street lights, utility poles and power lines built, in PR #3; gates and flagpoles left out (rarely in a camera's way)
 - [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`) — ponds lie level, streams follow the ground: built, in PR #3 (no carved beds)
 - [ ] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
 - [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),

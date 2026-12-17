@@ -244,7 +244,7 @@ export interface ImageItem extends BaseItem {
 
 
 
-export type PavingKind = "driveway" | "walkway" | "patio" | "pool" | "fence" | "road" | "parking" | "water";
+export type PavingKind = "driveway" | "walkway" | "patio" | "pool" | "fence" | "road" | "parking" | "water" | "power";
 /** How a fence is built: posts and rails (see-through), solid boards (a privacy fence), chain link
  * (see-through), a stone/block wall, or a hedge (a row of bushes, as thick as a wall to a camera). */
 export type FenceStyle = "rail" | "boards" | "chain" | "wall" | "hedge";

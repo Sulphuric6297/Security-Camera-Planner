@@ -2,6 +2,7 @@
 // grid so it follows every slope the ground has, and textured in real feet (asphalt, concrete with
 // its control joints, gravel, or pavers in a running bond) lined up with the shape itself.
 import * as THREE from "three";
+import { createPowerLineModel } from "./poles";
 import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
 import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
@@ -180,6 +181,10 @@ export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) 
   if (item.kind === "fence") return createFenceModel(item, groundAt, unitsPerFoot);
   if (item.kind === "pool") return createPool(item, groundAt, grid, unitsPerFoot, detail);
   if (item.kind === "water") return createWater(item, groundAt, grid, unitsPerFoot);
+  if (item.kind === "power") {
+    const a = (item.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+    return createPowerLineModel((item.path ?? []).map(p => ({ x: item.x + p.x * cos - p.y * sin, y: item.y + p.x * sin + p.y * cos })), groundAt, unitsPerFoot, item.fenceHeight ?? 30);
+  }
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);

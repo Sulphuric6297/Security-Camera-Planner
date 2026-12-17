@@ -322,9 +322,9 @@ pure.describe("OpenStreetMap features (pure logic)", () => {
       way({ highway: "footway", footway: "sidewalk" }), way({ highway: "footway", footway: "crossing" }), way({ highway: "service", service: "parking_aisle" }),
       way({ highway: "service", service: "driveway" }), way({ highway: "residential" }), way({ highway: "residential", lanes: "4" }),
       way({ barrier: "fence", fence_type: "chain_link" }), way({ barrier: "fence", fence_type: "split_rail" }), way({ barrier: "retaining_wall" }), way({ barrier: "hedge" }),
-      way({ building: "house" }), { type: "node", lat: 0, lon: 0, tags: { highway: "street_lamp" } }, { type: "node", lat: 0, lon: 0, tags: { power: "pole" } }
+      way({ building: "house" }), way({ power: "line" }), { type: "node", lat: 0, lon: 0, tags: { highway: "street_lamp" } }, { type: "node", lat: 0, lon: 0, tags: { power: "pole" } }
     ] });
-    pureExpect(f.map(x => x.kind)).toEqual(["path", "driveway", "road", "road", "fence", "fence", "fence", "fence", "light", "pole"]);
+    pureExpect(f.map(x => x.kind)).toEqual(["path", "driveway", "road", "road", "fence", "fence", "fence", "fence", "power", "light", "pole"]);
     pureExpect((f[0] as any).surface).toBe("concrete");
     pureExpect((f[2] as any).widthM).toBe(8);
     pureExpect((f[3] as any).widthM).toBeCloseTo(14.8, 1);

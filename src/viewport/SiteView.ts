@@ -1445,7 +1445,7 @@ export class SiteView {
       case "parking": return `${getCarSignature(item as ParkingItem)}|${vehicleModelsVersion()}`;
       case "paving": {
         const pv = item as PavingItem;
-        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
+        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" || pv.kind === "power" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
       }
       case "camera": return `${(item as CameraItem).color}|${doc.unitsPerFoot}`;
       case "pole": return `${(item as PoleItem).kind}|${(item as PoleItem).height}|${doc.unitsPerFoot}`;

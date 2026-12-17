@@ -22,6 +22,7 @@ export type OsmFeature =
   | { geom: "line"; kind: "road" | "driveway" | "path" | "stream"; points: LatLon[]; name?: string; road?: string; surface?: OsmSurface; widthM?: number }
   | { geom: "line"; kind: "fence"; points: LatLon[]; style: OsmFenceStyle; heightM?: number }
   | { geom: "line"; kind: "treeRow"; points: LatLon[]; heightM?: number; conifer?: boolean }
+  | { geom: "line"; kind: "power"; points: LatLon[]; heightM?: number }
   | { geom: "area"; kind: "parking" | "water" | "pool" | "woods"; points: LatLon[]; name?: string; surface?: OsmSurface }
   | { geom: "point"; kind: "tree"; at: LatLon; heightM?: number; crownM?: number; conifer?: boolean }
   | { geom: "point"; kind: "light" | "pole"; at: LatLon };
@@ -87,6 +88,7 @@ export const classifyWay = (tags: Record<string, string>, points: LatLon[], clos
   if (closed && (tags.natural === "wood" || tags.landuse === "forest")) return { geom: "area", kind: "woods", points: ring };
   if (tags.waterway && STREAMS.has(tags.waterway)) return { geom: "line", kind: "stream", points, name: tags.name, widthM: osmMeters(tags.width) };
   if (tags.barrier && /^(fence|wall|retaining_wall|hedge|city_wall)$/.test(tags.barrier)) return { geom: "line", kind: "fence", points, style: osmFenceStyle(tags), heightM: osmMeters(tags.height) };
+  if (tags.power === "line" || tags.power === "minor_line") return { geom: "line", kind: "power", points, heightM: osmMeters(tags.height) };
   if (tags.natural === "tree_row") return { geom: "line", kind: "treeRow", points, heightM: osmMeters(tags.height), conifer: tags.leaf_type === "needleleaved" ? true : undefined };
   if (tags.highway === "service" && tags.service === "driveway") return { geom: "line", kind: "driveway", points, surface: osmSurface(tags.surface), widthM: osmMeters(tags.width) };
   if (tags.highway && PATHS.has(tags.highway)) {
@@ -167,7 +169,7 @@ export const overpassQuery = (b: GeoBounds) => {
   const box = `(${b.south},${b.west},${b.north},${b.east});`;
   const parts = [
     'way["highway"]', 'way["waterway"]', 'way["barrier"~"^(fence|wall|retaining_wall|hedge|city_wall)$"]',
-    'way["natural"~"^(water|wood|tree_row)$"]', 'way["landuse"~"^(reservoir|basin|forest)$"]',
+    'way["natural"~"^(water|wood|tree_row)$"]', 'way["power"~"^(line|minor_line)$"]', 'way["landuse"~"^(reservoir|basin|forest)$"]',
     'way["amenity"~"^(parking|fountain|swimming_pool)$"]', 'way["leisure"="swimming_pool"]',
     'relation["type"="multipolygon"]["natural"~"^(water|wood)$"]', 'relation["type"="multipolygon"]["landuse"~"^(reservoir|basin|forest)$"]',
     'relation["type"="multipolygon"]["amenity"="parking"]',

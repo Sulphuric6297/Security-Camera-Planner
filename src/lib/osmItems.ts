@@ -136,6 +136,9 @@ export const osmItems = (features: OsmFeature[], site: OsmSite, opts: { trees?: 
       const style = f.style;
       line("fence", "concrete", f.points.map(toPlan), PAVING_KINDS.fence.width, FENCE_STYLES[style].label === "Privacy" ? "Fence" : FENCE_STYLES[style].label, { fenceStyle: style, fenceHeight: f.heightM ? Math.round(f.heightM * FT_PER_M * 2) / 2 : FENCE_STYLES[style].heightFt });
       counts.fences++;
+    } else if (f.kind === "power") {
+      line("power", "concrete", f.points.map(toPlan), 1, "Power line", { fenceHeight: f.heightM ? Math.round(f.heightM * FT_PER_M) : 30 });
+      counts.lights++;
     } else if (f.kind === "treeRow") for (const p of along(f.points.map(toPlan), 20 * u)) tree(p, { heightFt: f.heightM ? f.heightM * FT_PER_M : undefined, conifer: f.conifer });
     else if (f.kind === "tree") tree(toPlan(f.at), { heightFt: f.heightM ? f.heightM * FT_PER_M : undefined, crownFt: f.crownM ? f.crownM * FT_PER_M : undefined, conifer: f.conifer });
     else if (f.kind === "light" || f.kind === "pole") {

@@ -6617,7 +6617,7 @@ export default function SecurityPlanner() {
                         ))}
                       </div>
                     </div>
-{pv.kind !== "pool" && pv.kind !== "water" && (
+{pv.kind !== "pool" && pv.kind !== "water" && pv.kind !== "power" && (
                     <div className="space-y-2">
                       <label className="text-xs font-semibold text-slate-400 uppercase">Surface</label>
                       <div className="grid grid-cols-2 gap-1" role="group" aria-label="Surface">
