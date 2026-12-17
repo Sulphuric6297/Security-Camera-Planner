@@ -266,7 +266,7 @@ export function AppHeader(props: Props) {
               title={v.title}
               aria-selected={viewMode === v.id}
               onClick={() => props.onViewMode(v.id)}
-              className={`px-3 h-7 flex items-center rounded-md text-sm font-bold transition-all ${viewMode === v.id ? "bg-indigo-600 text-white shadow" : "text-slate-400 hover:text-white"}`}
+              className={`px-3 h-7 flex items-center rounded-md text-sm font-bold transition-all ${viewMode === v.id ? "bg-emerald-600 text-white shadow" : "text-slate-400 hover:text-white"}`}
             >
               {v.label}
             </button>

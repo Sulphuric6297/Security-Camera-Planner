@@ -290,8 +290,31 @@ test.describe("3D, camera views and report", () => {
     await expect(popup.getByText("Camera schedule")).toBeVisible({ timeout: 15_000 });
     await expect(popup.locator("#camera-schedule tbody tr")).toHaveCount(1);
     await expect(popup.locator("#camera-schedule tbody tr")).toContainText("11 ft");
-    await expect(popup.locator("#parts-list tbody tr")).toHaveCount(1);
-    await expect(popup.locator("img")).toHaveCount(2); // site plan + camera view
+    await expect(popup.locator("#parts-list tbody tr:not(.install-part)")).toHaveCount(1);
+    // (and what installing it takes: a junction box, PoE, the drive, battery backup, connectors)
+    await expect(popup.locator("#parts-list tr.install-part")).toHaveCount(5);
+    await expect(popup.locator("img")).toHaveCount(3); // site plan + the camera's view by day and at night
+    // Its install sheet, and what to do before installing
+    const sheet = popup.locator(".install-sheet");
+    await expect(sheet).toHaveCount(1);
+    await expect(sheet).toContainText("Middle of the picture");
+    await expect(sheet).toContainText("At night (infrared)");
+    await expect(sheet).toContainText("W at night, PoE (802.3af)");
+    await expect(popup.locator("#before-you-install li")).toHaveCount(8);
+  });
+
+  test("a camera whose view takes in a building that isn't yours says to set a privacy zone, in its panel and the report", async ({ page, context }) => {
+    await importSite(page);
+    // A camera aimed at the second building (imported, not yours)
+    const b2 = (await itemsOfType(page, "building")).find((b: any) => !b.mine)!;
+    await page.evaluate(b => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "cp", type: "camera", x: b.x - 60, y: b.y, rotation: 0, label: "Side yard", description: "", fov: 90, hFov: 90, range: 200, color: "#3b82f6", pitch: -10, height: 9 }]), b2);
+    await page.evaluate(() => (window as any).__scpSelect("cp"));
+    await expect(page.getByTestId("camera-verdict")).toContainText("Its view takes in");
+    await expect(page.getByTestId("camera-verdict")).toContainText("privacy zone");
+    await page.locator('nav[aria-label="Steps"] button').nth(4).click();
+    const [popup] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Download PDF report" }).click()]);
+    await popup.waitForLoadState();
+    await expect(popup.locator('.install-sheet[data-camera="1"]')).toContainText("mask their windows and doors with a privacy zone", { timeout: 15_000 });
   });
 
   test("PDF report includes the coverage checklist; camera list downloads as CSV", async ({ page, context }) => {

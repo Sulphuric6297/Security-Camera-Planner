@@ -40,7 +40,7 @@ export const NVRCard = ({ camera, renderFn, sceneKey, onMaximize, onExport, isMa
   }, [camera, sceneKey, isMaximized]);
 
   return (
-    <div className={`w-full h-full bg-zinc-900/90 backdrop-blur-xl rounded-xl overflow-hidden border border-white/10 relative group shadow-2xl flex flex-col ${isMaximized ? '' : 'hover:ring-1 hover:ring-indigo-500 ring-1 ring-black/50'}`}>
+    <div className={`w-full h-full bg-zinc-900/90 backdrop-blur-xl rounded-xl overflow-hidden border border-white/10 relative group shadow-2xl flex flex-col ${isMaximized ? '' : 'hover:ring-1 hover:ring-emerald-500 ring-1 ring-black/50'}`}>
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-white/5 bg-white/5 shrink-0">
         <div className="flex items-center gap-2">

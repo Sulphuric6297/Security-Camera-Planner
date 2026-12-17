@@ -1,6 +1,6 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { mountAdvice, type MountInput } from "../../src/lib/mountAdvice";
-import { test, expect, drag, handleCenter, itemBox, itemsOfType, placeWithKey, screenOf } from "./fixtures";
+import { test, expect, drag, handleCenter, importSite, itemBox, itemsOfType, placeWithKey, screenOf, withOsm } from "./fixtures";
 
 // A 90° camera 9 ft up, tilted 20° down, looking east (compass 90°)
 const mount = (over: Partial<MountInput> = {}): MountInput => ({ heightFt: 9, pitch: -20, hFov: 90, rotation: 0, faceSpots: [], sun: null, ...over });
@@ -247,4 +247,25 @@ test.describe("cameras", () => {
     const [after] = await itemsOfType(page, "camera");
     expect(Math.round((after.rotation - cam.rotation + 360) % 360)).toBe(90);
   });
+});
+
+test("a camera off to the side of the front door says it sees faces side-on; one in front doesn't", async ({ page }) => {
+  await withOsm(page);
+  await importSite(page);
+  const door = (await itemsOfType(page, "target")).find((t: any) => t.label === "Front door")!;
+  const house = (await itemsOfType(page, "building")).find((b: any) => b.mine)!;
+  // The way the door faces: out from the house's middle through the spot
+  const ox = door.x - house.x, oy = door.y - house.y, len = Math.hypot(ox, oy), ux = ox / len, uy = oy / len;
+  const place = async (id: string, x: number, y: number) => {
+    const rot = (Math.atan2(door.y - y, door.x - x) * 180) / Math.PI;
+    await page.evaluate(c => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev.filter((i: any) => i.type !== "camera"), { id: c.id, type: "camera", x: c.x, y: c.y, rotation: c.rot, label: "Door cam", description: "", fov: 60, hFov: 60, range: 120, color: "#3b82f6", pitch: -15, height: 8 }]), { id, x, y, rot });
+    await page.evaluate(i => (window as any).__scpSelect(i), id);
+  };
+  // Along the wall, 14 ft to the side and 2 ft out: side-on
+  await place("side", door.x - uy * 14 + ux * 2, door.y + ux * 14 + uy * 2);
+  await expect(page.getByTestId("camera-verdict")).toContainText("Sees Front door from the side");
+  // 14 ft straight out in front: no such advice
+  await place("front", door.x + ux * 14, door.y + uy * 14);
+  await expect(page.getByTestId("camera-verdict")).toContainText("Front door");
+  await expect(page.getByTestId("camera-verdict")).not.toContainText("from the side");
 });

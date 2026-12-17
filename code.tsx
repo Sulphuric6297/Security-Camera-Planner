@@ -69,6 +69,7 @@ import { CameraLook } from "./src/components/CameraLook";
 import { applyCameraSettings, pickCameraSettings, slideAlongWall, touchesCameraSettings, type CameraSettings } from "./src/lib/cameraProfile";
 import { CoveragePanel, GOAL_LABEL, LEVEL_LABEL, REASON_TEXT, STATUS_COLOR, targetStatus } from "./src/components/CoveragePanel";
 import { buildReportHtml, camerasCsv, compassFromRotation, type ReportCamera, type ReportSpot } from "./src/lib/report";
+import { SIDE_ON_DEG, aimGroundFt, bearingDeg, inView, poeWatts, pxPerFt, sideAngleDeg } from "./src/lib/install";
 import { suggestCameras } from "./src/lib/suggest";
 import { estimateStorage } from "./src/lib/recording";
 import { blindSpotCells, cameraToTurn, evaluateTargets, type CoverageCamera, type Obstacle } from "./src/lib/coverage";
@@ -2844,14 +2845,29 @@ export default function SecurityPlanner() {
       const vFov = cam.vFov ?? vFovFromH(hFov, getCameraAspectValue(cam));
       const ground = getGroundCoverage(heightFt, pitch, vFov);
       const building = cam.mount?.type === "building" && cam.mount.buildingId ? (getBuildingById(cam.mount.buildingId) as BuildingItem | undefined) : undefined;
-      let viewImage: string | undefined;
+      let viewImage: string | undefined, nightImage: string | undefined;
       if (withViews) {
         try {
           viewImage = renderCameraViewToDataUrl(cam);
+          nightImage = renderCameraViewToDataUrl(cam, true);
         } catch (err) {
           console.error("Camera view failed", err);
         }
       }
+      // For the install sheet: where it stands, what's in the middle of its picture, its mount,
+      // cable and power, and what it sees that may be a neighbor's
+      const upf = planGeoRef?.unitsPerFoot ?? 1;
+      const at = getCameraPlanPosition(cam);
+      const view = { x: at.x, y: at.y, rotation: cam.rotation, hFov };
+      const resW = cam.resolutionWidth ?? DEFAULT_RESOLUTION_WIDTH;
+      const middle = targetItems
+        .map(t => ({ t, d: Math.hypot(t.x - at.x, t.y - at.y) / upf }))
+        .filter(({ t, d }) => d <= dori[3].distance && inView({ ...view, hFov: Math.min(hFov, 30) }, t, Infinity))
+        .sort((a, b) => a.d - b.d)[0];
+      const groundFt = aimGroundFt(heightFt, pitch);
+      const aim = middle ? `${middle.t.label}, about ${Math.round(middle.d)} ft away` : groundFt != null ? `the ground about ${Math.round(groundFt)} ft out to the ${compassFromRotation(cam.rotation)}` : `level, toward the ${compassFromRotation(cam.rotation)}`;
+      const onPole = items.some(i => i.type === "pole" && Math.hypot(i.x - at.x, i.y - at.y) < 4 * upf);
+      const privacy = cameraPrivacy(cam);
       return {
         number: i + 1,
         label: cam.label,
@@ -2873,7 +2889,14 @@ export default function SecurityPlanner() {
         covers: targetItems
           .filter(t => targetResults.get(t.id)?.best?.cameraId === cam.id)
           .map(t => `${t.label} (${LEVEL_LABEL[targetResults.get(t.id)!.best!.level]})`),
-        viewImage
+        viewImage,
+        nightImage,
+        bearingDeg: bearingDeg(cam.rotation),
+        poeW: poeWatts(resW, cam.irRangeFt ?? DEFAULT_IR_RANGE_FT),
+        aim,
+        cableFt: cabling?.runs.find(r => r.number === i + 1)?.lengthFt,
+        mountKind: building ? "wall" as const : onPole ? "pole" as const : "free" as const,
+        privacy
       };
     });
   const buildReportSpots = (): ReportSpot[] => {
@@ -2888,6 +2911,10 @@ export default function SecurityPlanner() {
         status: targetStatus(r),
         camera: cam ? `${cams.indexOf(cam) + 1}. ${cam.label}` : undefined,
         got: r?.best ? LEVEL_LABEL[r.best.level] : undefined,
+        ...(cam ? (() => {
+          const at = getCameraPlanPosition(cam), d = Math.hypot(t.x - at.x, t.y - at.y) / (planGeoRef?.unitsPerFoot ?? 1);
+          return { distanceFt: d, pxPerFt: pxPerFt(cam.resolutionWidth ?? DEFAULT_RESOLUTION_WIDTH, getCameraHFov(cam), d) };
+        })() : {}),
         reason: r && !r.best ? `Not covered: ${REASON_TEXT[r.reason ?? "outside-view"]}` : undefined
       };
     });
@@ -4018,6 +4045,19 @@ export default function SecurityPlanner() {
     viewRef.current?.setPovNight(povNight);
   }, [povNight]);
   // What a camera gets: its setup, and how well it sees each spot it is the best camera for.
+  // What a camera's view takes in that may be someone else's: imported buildings that aren't yours
+  // or in your camera plan, within how far it makes out a person (privacy zones are the fix)
+  const cameraPrivacy = (cam: CameraItem) => {
+    const upf = planGeoRef?.unitsPerFoot ?? 1;
+    const at = getCameraPlanPosition(cam);
+    const view = { x: at.x, y: at.y, rotation: cam.rotation, hFov: getCameraHFov(cam) };
+    const reach = getDoriDistances(cam)[3].distance * upf;
+    const own = cam.mount?.type === "building" ? cam.mount.buildingId : undefined;
+    return (items.filter(i => i.type === "building") as BuildingItem[])
+      .filter(b => b.importSource && !b.mine && b.id !== own)
+      .filter(b => buildingWorldPoints(b).some(q => inView(view, q, reach)))
+      .map(b => b.label?.trim() || `the building to the ${compassFromRotation((Math.atan2(b.y - at.y, b.x - at.x) * 180) / Math.PI)}`);
+  };
   const cameraDetails = (cam: CameraItem | null) => {
     if (!cam) return [];
     const lines: { text: string; tone?: "good" | "warn" | "bad"; fix?: MountAdvice["fix"] }[] = [];
@@ -4046,6 +4086,19 @@ export default function SecurityPlanner() {
       faceSpots: mine.filter(t => (t.goal ?? "recognize") === "identify").map(t => ({ label: t.label, distanceFt: Math.hypot(t.x - cam.x, t.y - cam.y) / upf })),
       sun: sunNow
     }));
+    // Faces at a door turn toward its front: a camera well round to the side sees them side-on
+    const at = getCameraPlanPosition(cam);
+    mine.filter(t => t.kind === "door" && (t.goal ?? "recognize") === "identify").forEach(t => {
+      const b = (items.filter(i => i.type === "building") as BuildingItem[])
+        .map(b => ({ b, d: Math.hypot(b.x - t.x, b.y - t.y) })).sort((a, c) => a.d - c.d)[0]?.b;
+      if (!b) return;
+      const pts = buildingWorldPoints(b), mid = { x: pts.reduce((a, q) => a + q.x, 0) / pts.length, y: pts.reduce((a, q) => a + q.y, 0) / pts.length };
+      const side = sideAngleDeg(t, mid, at);
+      if (side > SIDE_ON_DEG) lines.push({ text: `Sees ${t.label} from the side (${side}°): faces turn toward the door's front, so mount it more in front of the door to identify them`, tone: "warn" });
+    });
+    // Privacy: a building that may be a neighbor's in its view (research: the most common dispute)
+    const others = cameraPrivacy(cam);
+    if (others.length) lines.push({ text: `Its view takes in ${others.join(", ")}: if that's a neighbor's, set a privacy zone over their windows and doors in the camera's app`, tone: "warn" });
     return lines;
   };
 
@@ -4955,7 +5008,7 @@ export default function SecurityPlanner() {
         : "border-emerald-500/50 text-emerald-50";
 
   return (
-    <div className="relative h-screen bg-zinc-950 font-sans text-slate-200 overflow-hidden w-full selection:bg-indigo-500/30">
+    <div className="relative h-screen bg-zinc-950 font-sans text-slate-200 overflow-hidden w-full selection:bg-emerald-500/30">
       {exportNotice && (
         <div role="status" className={`absolute bottom-32 left-1/2 -translate-x-1/2 z-[70] w-max max-w-[min(36rem,calc(100%-2rem))] flex items-center gap-3 pl-4 pr-2 py-2 rounded-2xl border bg-zinc-900/95 text-sm font-medium leading-snug shadow-2xl backdrop-blur ${exportNoticeClass} animate-in fade-in slide-in-from-bottom-2`}>
           <span>{exportNotice.message}</span>
@@ -4991,7 +5044,7 @@ export default function SecurityPlanner() {
                   type="text"
                   value={projectName}
                   onChange={e => setProjectName(e.target.value)}
-                  className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                  className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                 />
               </div>
 
@@ -5065,7 +5118,7 @@ export default function SecurityPlanner() {
                     max="5"
                     value={exportOptions.scale}
                     onChange={e => setExportOptions({ ...exportOptions, scale: parseInt(e.target.value) })}
-                    className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                    className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                   />
                 </div>
                 <div className="space-y-2">
@@ -5076,7 +5129,7 @@ export default function SecurityPlanner() {
                     max="200"
                     value={exportOptions.padding}
                     onChange={e => setExportOptions({ ...exportOptions, padding: parseInt(e.target.value) })}
-                    className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                    className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                   />
                 </div>
               </div>
@@ -5642,7 +5695,7 @@ export default function SecurityPlanner() {
                         <button
                           onClick={() => setTerrainTool("flatten")}
                           className={`py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === "flatten"
-                            ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-200"
+                            ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
                             : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
                             }`}
                         >
@@ -6605,7 +6658,7 @@ export default function SecurityPlanner() {
                       type="text"
                       value={selectedItem.type === "label" ? (selectedItem as LabelItem).text : (selectedItem as any).label}
                       onChange={e => updateItem(selectedItem.id, selectedItem.type === "label" ? { text: e.target.value } : { label: e.target.value })}
-                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                     />
                   </div>
                 )}
@@ -6651,7 +6704,7 @@ export default function SecurityPlanner() {
                     max="72"
                     value={(selectedItem as LabelItem).fontSize}
                     onChange={e => updateItem(selectedItem.id, { fontSize: parseInt(e.target.value) })}
-                    className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                    className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                   />
                 </div>
               )}
@@ -6667,7 +6720,7 @@ export default function SecurityPlanner() {
                       min="1"
                       value={Math.round((selectedItem as any).width * 10) / 10}
                       onChange={e => updateBuildingSize(selectedItem.id, (parseFloat(e.target.value) || 1), (selectedItem as BuildingItem).height)}
-                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                     />
                     </div>
                     <div className="space-y-2">
@@ -6678,7 +6731,7 @@ export default function SecurityPlanner() {
                       min="1"
                       value={Math.round((selectedItem as any).height * 10) / 10}
                       onChange={e => updateBuildingSize((selectedItem as BuildingItem).id, (selectedItem as BuildingItem).width, (parseFloat(e.target.value) || 1))}
-                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                     />
                     </div>
                   </div>
@@ -6794,7 +6847,7 @@ export default function SecurityPlanner() {
                             value={widthFt}
                             onChange={e => { const w = parseFloat(e.target.value); if (w >= 2 && w <= 60) updateItem(pv.id, pavingFromPath(pv.path!, w * upf) as Partial<PavingItem>); }}
                             onBlur={() => setTimeout(() => saveHistory(), 50)}
-                            className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                            className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                           />
                         </div>
                       );
@@ -6920,7 +6973,7 @@ export default function SecurityPlanner() {
                           value={ft(car.height)}
                           onChange={e => setLength(parseFloat(e.target.value))}
                           onBlur={() => setTimeout(() => saveHistory(), 50)}
-                          className="w-16 bg-transparent border border-white/20 rounded-lg p-1 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none text-center"
+                          className="w-16 bg-transparent border border-white/20 rounded-lg p-1 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none text-center"
                         />
                       </div>
                       <div className="flex justify-between items-center text-[11px] text-slate-500">
@@ -7383,7 +7436,7 @@ export default function SecurityPlanner() {
                       type="number"
                       value={(selectedItem as BuildingItem).wallHeight ?? 60}
                       onChange={e => updateItem(selectedItem.id, { wallHeight: parseInt(e.target.value) })}
-                      className="w-16 bg-transparent border border-white/20 rounded-lg p-1 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none text-center"
+                      className="w-16 bg-transparent border border-white/20 rounded-lg p-1 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none text-center"
                     />
                   </div>
                 </div>
@@ -7406,7 +7459,7 @@ export default function SecurityPlanner() {
                       list="building-font-families-override"
                       value={(selectedItem as BuildingItem).labelFontFamily ?? buildingLabelDefaults.fontFamily}
                       onChange={e => updateItem(selectedItem.id, { labelFontFamily: e.target.value })}
-                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                      className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -7429,7 +7482,7 @@ export default function SecurityPlanner() {
                       <select
                         value={selectedBuildingFont?.fontWeight ?? buildingLabelDefaults.fontWeight}
                         onChange={e => updateItem(selectedItem.id, { labelFontWeight: parseInt(e.target.value) })}
-                        className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                        className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                       >
                         {FONT_WEIGHTS.map(weight => (
                           <option key={weight} value={weight}>{weight}</option>
@@ -7501,7 +7554,7 @@ export default function SecurityPlanner() {
                         type="number"
                         value={Math.round((selectedItem as any).width)}
                         onChange={e => updateImageSize(selectedItem.id, parseInt(e.target.value), undefined)}
-                        className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                        className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                       />
                     </div>
                     <div className="space-y-2">
@@ -7510,7 +7563,7 @@ export default function SecurityPlanner() {
                         type="number"
                         value={Math.round((selectedItem as any).height)}
                         onChange={e => updateImageSize(selectedItem.id, undefined, parseInt(e.target.value))}
-                        className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                        className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                       />
                     </div>
                   </div>
@@ -7901,7 +7954,7 @@ export default function SecurityPlanner() {
                   type="text"
                   value={projectName}
                   onChange={e => setProjectName(e.target.value)}
-                  className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-indigo-500 outline-none"
+                  className="w-full bg-transparent border border-white/20 rounded-lg p-2 text-sm text-slate-200 custom-input focus:border-emerald-500 outline-none"
                 />
               </div>
 

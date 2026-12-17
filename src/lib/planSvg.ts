@@ -130,15 +130,18 @@ export const planSvg = (input: PlanSvgInput) => {
     out.push(`<g transform="translate(${f(rec.x)} ${f(rec.y)}) scale(${f(ui)})"><rect x="-15" y="-9" width="30" height="18" rx="4" fill="#f59e0b" stroke="#fff" stroke-width="2"/><text text-anchor="middle" dy="4" font-size="9" font-weight="800" font-family="system-ui, sans-serif" fill="#1c1917">REC</text></g>`);
   }
 
-  // Cameras and protected spots on top, at a readable size.
+  // Cameras and protected spots on top, at a readable size (each camera with its number, as the
+  // report's schedule and install sheets have it).
+  const camNumber = new Map(items.filter(i => i.type === "camera").map((c, i) => [c.id, i + 1]));
   items.forEach(item => {
     if (item.type === "camera") {
       const c = item as CameraItem;
+      const name = `${camNumber.get(c.id)}. ${c.label}`;
       const p = cameraPlanPosition(c, items);
       out.push(`<g transform="translate(${f(p.x)} ${f(p.y)})"><g transform="rotate(${f(c.rotation)}) scale(${f(ui)})"><rect x="-10" y="-8" width="20" height="16" rx="4" fill="#1e293b"/><circle r="4" fill="${c.color}"/><rect x="10" y="-4" width="6" height="8" fill="#475569"/></g>`);
-      const w = Math.max(36, c.label.length * 6.2 + 16);
+      const w = Math.max(36, name.length * 6.2 + 16);
       const lo = c.labelOffset ?? { x: -Math.cos((c.rotation * Math.PI) / 180) * 38 * ui, y: -Math.sin((c.rotation * Math.PI) / 180) * 38 * ui };
-      out.push(`<g transform="translate(${f(lo.x)} ${f(lo.y)}) scale(${f(ui)})"><rect x="${f(-w / 2)}" y="-10" width="${f(w)}" height="20" rx="6" fill="rgba(255,255,255,0.94)" stroke="${c.color}"/><text text-anchor="middle" dy="4" font-size="10" font-family="system-ui, sans-serif" font-weight="700" fill="#334155">${esc(c.label)}</text></g></g>`);
+      out.push(`<g transform="translate(${f(lo.x)} ${f(lo.y)}) scale(${f(ui)})"><rect x="${f(-w / 2)}" y="-10" width="${f(w)}" height="20" rx="6" fill="rgba(255,255,255,0.94)" stroke="${c.color}"/><text text-anchor="middle" dy="4" font-size="10" font-family="system-ui, sans-serif" font-weight="700" fill="#334155">${esc(name)}</text></g></g>`);
     } else if (item.type === "target") {
       const t = item as TargetItem;
       const status = input.targetStatus[t.id] ?? "none";
@@ -149,6 +152,18 @@ export const planSvg = (input: PlanSvgInput) => {
       out.push(`<text y="${f(r * 2.9)}" text-anchor="middle" font-size="${f(11 * ui)}" font-weight="700" fill="#fff" stroke="rgba(0,0,0,0.75)" stroke-width="${f(3 * ui)}" paint-order="stroke" font-family="system-ui, sans-serif">${esc(t.label)}</text></g>`);
     }
   });
+  // A north arrow and a scale bar in the bottom-left corner (the photo's credit is in the right one)
+  const upf = input.unitsPerFoot || 1;
+  const want = (canvas.width / upf) * 0.18;
+  const barFt = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].filter(v => v <= want).pop() ?? 5;
+  const barW = barFt * upf, pad = 14 * ui, x0 = pad, y0 = canvas.height - pad;
+  out.push(`<g id="plan-legend" font-family="system-ui, sans-serif">`);
+  out.push(`<rect x="${f(x0 - 6 * ui)}" y="${f(y0 - 58 * ui)}" width="${f(barW + 60 * ui)}" height="${f(64 * ui)}" rx="${f(6 * ui)}" fill="rgba(255,255,255,0.9)"/>`);
+  out.push(`<g transform="translate(${f(x0 + 12 * ui)} ${f(y0 - 30 * ui)}) scale(${f(ui)})"><path d="M0 -20 L8 6 L0 1 L-8 6 Z" fill="#dc2626"/><text y="20" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">N</text></g>`);
+  const bx = x0 + 34 * ui, by = y0 - 14 * ui;
+  out.push(`<rect x="${f(bx)}" y="${f(by - 5 * ui)}" width="${f(barW / 2)}" height="${f(5 * ui)}" fill="#0f172a"/><rect x="${f(bx + barW / 2)}" y="${f(by - 5 * ui)}" width="${f(barW / 2)}" height="${f(5 * ui)}" fill="#fff" stroke="#0f172a" stroke-width="${f(ui)}"/>`);
+  out.push(`<text x="${f(bx)}" y="${f(by - 10 * ui)}" font-size="${f(10 * ui)}" font-weight="700" fill="#0f172a">0</text><text x="${f(bx + barW)}" y="${f(by - 10 * ui)}" text-anchor="end" font-size="${f(10 * ui)}" font-weight="700" fill="#0f172a" data-scale-ft="${barFt}">${barFt} ft</text>`);
+  out.push(`</g>`);
   out.push(`</svg>`);
   return out.join("");
 };
