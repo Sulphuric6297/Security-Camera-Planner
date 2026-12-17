@@ -111,7 +111,13 @@ Import and data:
       (`treeFree.ts`, `lampLike`, `postsAmong`) — built, in PR #3
 - [ ] Photo choices with their dates and seasons, and near-infrared for finding trees and water
       (`geo/photoSources.ts`); woods, water and tree heights from the photo where no survey flew
-      (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`)
+      (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`) — the photo's date and season
+      (from Esri's own record of it, on the card and the checklist) built, in PR #3. Left out: a
+      choice between photo services (they're state and federal agencies' own services, named in the
+      app; the owner's rule keeps real names out, and Esri's photo is sharp enough to place cameras by),
+      near-infrared (it needs those services), and woods, water and tree heights read off the photo
+      (OpenStreetMap's mapped woods and water, the USGS survey's heights and the photo's own tree
+      finder already bring these in for a home)
 - [ ] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
       kept on re-import (`signOf`, `freshOnly`, `importHand.ts`) — hand edits kept on re-import built, in PR #3; a second review screen after fetching left out: each source has its switch before the import, buildings are reviewed on the map first, and everything that comes in can be undone or edited after (one step fewer)
 - [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
@@ -119,7 +125,8 @@ Import and data:
       (`MeasuredTrees.tsx`, `grownTree`) — growth to today (on by default), the smallest tree and crown size, all under More options: built, in PR #3
 - [x] ~~Backyard pools found on the photo~~ left out: a pool doesn't stand in a camera's way, and mapped
       pools come in from OpenStreetMap
-- [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`)
+- [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`) — built, in PR #3 (where
+      the survey flew bare and the photo is in leaf, the photo's trees where the survey saw limbs but no crown)
 
 The 3D scene:
 - [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`) — covered by the app's own paving (cut along the terrain grid; imported roads lie on the ground, seen in 3D)
@@ -141,7 +148,9 @@ Editing and the interface:
 - [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`) — built, in PR #3
 - [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
 - [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`) — the tour built (from the start card and the More menu), in PR #3; the step panel is this app's getting-started checklist
-- [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`)
+- [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`) — built, in PR #3:
+      the ? at the top (and More › Help on a phone), search, and Go to (Ctrl+K) finds a setting by its
+      everyday words; each Show me opens the step, picks the thing and points at the control
 - [x] ~~One fast tooltip system~~ left out: the browser's own tips show the same words; GlideLine's moves every button's title, a large change for a small gain
 - [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
 - [x] ~~Feet or meters~~ left out: the app's data (USGS, FEMA) is US data, and meters are already shown

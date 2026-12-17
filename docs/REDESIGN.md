@@ -392,6 +392,24 @@ dark slate and emerald:
 
 Phones keep round 2's layout (a full-width bar, the map under it, the sheet at the bottom).
 
+## Round 5: help where you are (GlideLine's guide and Show me)
+
+Research on in-app help agrees: people don't read manuals, they look for the one control they need,
+and help works best when it takes them there rather than describing where it is. GlideLine's guide
+does that; here, in the same words a homeowner uses:
+
+- **Help** (the ? at the top, More › Help on a phone): every feature once, in chapters that follow the
+  five steps, each in a few plain sentences. A search box finds a topic by the words people use
+  ("infrared", "lens", "fence") as well as its title.
+- **Show me** on each topic: the step opens, the thing it belongs to is picked (your house first), a
+  closed panel is opened, and the control is lit up with a short note beside the panel (not over the
+  controls under it). If there's nothing to pick yet, it says what to add first.
+- **Go to (Ctrl+K)** finds settings as well as cameras, spots and buildings, so "lens" goes straight to
+  the camera's model and lens.
+- **When the photo was taken** is on the import's card ("June 2023 · in leaf"): an old photo explains a
+  missing tree or shed, and the season decides whether the trees a winter survey missed come in from
+  the photo.
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.
