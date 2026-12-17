@@ -5,6 +5,7 @@
 // ones do: woods filled with trees, ponds lying level.
 import type { GeoBounds } from "./core";
 import { FEET_PER_METER } from "./core";
+import { creditHeightPx } from "./imagery";
 import { findNature, type PhotoFound } from "./natureFind";
 import type { OsmFeature } from "./osm";
 
@@ -40,6 +41,9 @@ export const photoPixels = async (url: string, widthFt: number, nirUrl?: string 
   };
   const pixels = read(img);
   if (!pixels) return null;
+  // (the photo's credit, drawn in its bottom strip as a dark box of white letters, would read as
+  // dark, rough canopy: the strip is filled from the row above it, as the tree detector skips it)
+  hideCredit(pixels, Math.ceil(creditHeightPx(img.naturalWidth) * (h / img.naturalHeight)) + 1);
   let nir: Uint8Array | undefined;
   const n = nirImg && read(nirImg);
   if (n) {
@@ -47,6 +51,15 @@ export const photoPixels = async (url: string, widthFt: number, nirUrl?: string 
     for (let i = 0; i < w * h; i++) nir[i] = n.data[i * 4];
   }
   return { pixels, nir, w, h, mpp: widthM / w };
+};
+
+/** The bottom `rows` of a photo's pixels made like the row just above them. */
+export const hideCredit = (px: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }, rows: number) => {
+  const { width: w, height: h, data } = px;
+  const top = Math.max(0, h - Math.max(0, rows));
+  if (top === 0 || top >= h) return;
+  const src = (top - 1) * w * 4;
+  for (let y = top; y < h; y++) data.copyWithin(y * w * 4, src, src + w * 4);
 };
 
 type Opts = { date?: string; lat?: number; waterOnly?: boolean; season?: string; canopy?: boolean };

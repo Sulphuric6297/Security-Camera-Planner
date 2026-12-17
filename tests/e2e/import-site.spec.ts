@@ -4,7 +4,7 @@ import { osmFeaturesFrom } from "../../src/lib/geo/osm";
 import { decodeMvt, tileFeatures } from "../../src/lib/geo/vectorTiles";
 import { clipLine, notATree, osmItems } from "../../src/lib/osmItems";
 import { ROOF_COLORS, snapRoof } from "../../src/lib/roofColors";
-import { darkWoods, featuresFromFound, pixelToLatLon } from "../../src/lib/geo/photoNature";
+import { darkWoods, featuresFromFound, hideCredit, pixelToLatLon } from "../../src/lib/geo/photoNature";
 import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withNaip, withOsm, withTilesOnly, mvtTile, mvtGeom, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
@@ -525,4 +525,13 @@ pure("a stand of trees on the photo must be clearly darker than the lawn: a roug
   const kept = darkWoods(found, { data, width: w, height: h }).woods;
   pureExpect(kept).toHaveLength(1);
   pureExpect(kept[0].outline[0].x).toBe(5);
+});
+
+pure("the photo's credit strip is hidden from the nature finder, so its dark box of white letters isn't taken for trees (pure logic)", () => {
+  const w = 4, h = 5, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) { const y = Math.floor(i / w); data.set(y >= 3 ? [10, 10, 10, 255] : [90, 120, 60, 255], i * 4); }
+  hideCredit({ data, width: w, height: h }, 2);
+  // (the bottom two rows are the lawn row above them now)
+  pureExpect([...data.slice((4 * w + 1) * 4, (4 * w + 1) * 4 + 4)]).toEqual([90, 120, 60, 255]);
+  pureExpect([...data.slice((2 * w) * 4, (2 * w) * 4 + 4)]).toEqual([90, 120, 60, 255]);
 });
