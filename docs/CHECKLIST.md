@@ -113,7 +113,7 @@ Import and data:
       (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`)
 - [ ] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
       kept on re-import (`signOf`, `freshOnly`, `importHand.ts`)
-- [ ] US government water (creeks, ponds) (`geo/usgov.ts`)
+- [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
 - [ ] Trees grown by the years since the survey, and the measured trees' settings
       (`MeasuredTrees.tsx`, `grownTree`) — growth to today built (on by default, a switch under More options), in PR #3; the other settings (min height, crown size) not yet
 - [ ] Backyard pools found on the photo (`geo/courtsFound.ts`)

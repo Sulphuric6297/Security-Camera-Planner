@@ -287,6 +287,22 @@ test.describe("What's mapped around the home (OpenStreetMap)", () => {
     expect(road.label).toBe("Tile Road");
   });
 
+  test("a creek on the US government's map of water comes in where OpenStreetMap has none", async ({ page }) => {
+    // (a made-up creek across the site, 60 ft north of its middle)
+    await page.route(/hydro\.nationalmap\.gov\/.*\/FeatureServer\/(\d+)\/query/, route => {
+      const layer = route.request().url().match(/FeatureServer\/(\d+)\/query/)![1];
+      const lat = SITE.lat + 60 / 3.28084 / 111320;
+      const body = layer === "50" ? { features: [{ attributes: { featuretypelabel: "Stream/River", streamorder: 2, gnisidlabel: "Willow Creek" }, geometry: { paths: [[[SITE.lon - 0.002, lat], [SITE.lon + 0.002, lat]]] } }] } : { features: [] };
+      return route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
+    });
+    await importSite(page);
+    const creek = (await itemsOfType(page, "paving")).filter(p => p.kind === "water");
+    expect(creek.map(c => c.label)).toEqual(["Willow Creek"]);
+    // (1.5 m wide: a second-order creek)
+    const u = (await page.evaluate(() => (window as any).__scpProject().planGeoRef)).unitsPerFoot;
+    expect(Math.round(creek[0].pathWidth / u)).toBe(5);
+  });
+
   test("switched off, nothing mapped comes in", async ({ page }) => {
     await withOsm(page);
     await page.locator('nav[aria-label="Steps"] button').first().click();

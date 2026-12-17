@@ -277,7 +277,7 @@ export function SiteImportDialog(p: {
           <p>A DEM GeoTIFF from the <a className="text-emerald-300 underline" href="https://apps.nationalmap.gov/downloader/" target="_blank" rel="noreferrer">USGS National Map</a>, after the site is in. It snaps into place.</p>
           <button type="button" onClick={p.onUploadDem} className="mt-1.5 w-full py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/10 text-slate-200 font-semibold">Upload elevation GeoTIFF</button>
         </div>
-        <p className="text-[11px] leading-relaxed text-slate-500">Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown). Maps are north up.</p>
+        <p className="text-[11px] leading-relaxed text-slate-500">Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown); roads, paths, fences and water © OpenStreetMap contributors and OpenFreeMap; creeks and ponds from USGS The National Map, 3D Hydrography Program (US). Maps are north up.</p>
       </div>
     </details>
   );

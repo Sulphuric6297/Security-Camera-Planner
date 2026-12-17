@@ -79,6 +79,7 @@ import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
 import { groundOnGrid, grownTree } from "./src/lib/lidar";
 import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { fetchMapped, type OsmFeature } from "./src/lib/geo/osm";
+import { fetchWater, inUS } from "./src/lib/geo/usgov";
 import { frontDoorAt, notATree, osmItems } from "./src/lib/osmItems";
 import { ROOF_COLORS, roofColorsFromPhoto } from "./src/lib/roofColors";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
@@ -1264,7 +1265,14 @@ export default function SecurityPlanner() {
       if (importOsm) row("osm", { state: "coming" });
       // (every OpenStreetMap server and its map tiles at once, GlideLine's: the tiles have no fences or trees)
       let osmFrom = "overpass" as "overpass" | "tiles";
-      const osmJob: Promise<OsmFeature[] | null> = importOsm ? fetchMapped(geoBounds).then(a => { osmFrom = a.from; return a.features; }, err => { console.warn("OpenStreetMap features failed", err); return null; }) : Promise.resolve([]);
+      const osmJob0: Promise<OsmFeature[] | null> = importOsm ? fetchMapped(geoBounds).then(a => { osmFrom = a.from; return a.features; }, err => { console.warn("OpenStreetMap features failed", err); return null; }) : Promise.resolve([]);
+      // (and the US government's map of water, GlideLine's: its creeks and ponds where OpenStreetMap has none)
+      const govWater: Promise<OsmFeature[]> = importOsm && inUS(geoBounds) ? fetchWater(geoBounds).catch(err => { console.info("USGS water unavailable", err); return []; }) : Promise.resolve([]);
+      const osmJob: Promise<OsmFeature[] | null> = Promise.all([osmJob0, govWater]).then(([osm, gov]) => {
+        if (!osm) return gov.length ? gov : null;
+        const has = (k: string) => osm.some(f => f.kind === k);
+        return [...osm, ...gov.filter(f => (f.kind === "stream" && !has("stream")) || (f.kind === "water" && !has("water")))];
+      });
       void osmJob.then(features => {
         if (!features?.length) return;
         // (drawn on the map as they land: water and lots as areas, the rest as lines)
