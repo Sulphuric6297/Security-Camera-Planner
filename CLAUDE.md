@@ -91,6 +91,7 @@ Useful commands:
 | `paving.spec.ts` | Driveways, walkways and patios: draped on sloping ground, cut to the terrain grid, a drawn driveway becomes the spot to protect (pure logic); bendable paths (even width, smooth, square ends) (pure logic); placing one with W (photographed asphalt), surface/kind, bending it, its width, switching to a free shape; a pool (water reflecting the sky) |
 | `fences.spec.ts` | Fences and walls: privacy fences, walls and hedges block views below their top, rails and chain link don't, a camera above a fence sees over it (pure logic); placing one with E, its 3D model, its kind (privacy, rail, chain link, wall, hedge) and height |
 | `lidar.spec.ts` | Trees measured from the air (USGS LiDAR): reading a survey tile, finding each tree's spot, height and crown, none on roofs, power lines left out, which tiles to read (pure logic); the import brings measured trees in at real height in place of the photo's, re-import replaces them; no survey or an unreadable one keeps the photo's trees |
+| `mobile.spec.ts` | Phones: the map fills the screen, the steps a bottom sheet (small at first, big step buttons, its handle's three heights, a sliver of map always above it), a placed camera's panel in the sheet and the camera brought into view above it, no floating camera window; computers keep the side panel |
 
 When you add a feature in a new area, add a new spec file and a row to this table.
 

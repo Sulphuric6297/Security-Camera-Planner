@@ -522,20 +522,29 @@ export class SiteView {
 
   /** Brings an item into view if it is off screen (or under the panel on the right): pans to it,
    * and zooms out only if it is too big to fit. */
-  reveal(id: string, rightInset = 0) {
+  /** Brings an item into view if it's off screen or under a panel: `rightInset` px of the view on
+   * the right, `bottomInset` px at the bottom (a phone's bottom sheet and its tool bar) are hidden. */
+  reveal(id: string, rightInset = 0, bottomInset = 0) {
     const doc = this.doc;
     const b = this.itemBounds(id);
     if (!doc || !b) return;
     const box = this.screenBox(id);
     const m = 24;
-    const visibleW = this.size.width - rightInset;
-    if (box && box.x >= m && box.y >= m && box.x + box.width <= visibleW - m && box.y + box.height <= this.size.height - m) return;
-    if (box && (box.width > visibleW - 2 * m || box.height > this.size.height - 2 * m)) {
+    const visibleW = this.size.width - rightInset, visibleH = this.size.height - bottomInset;
+    if (box && box.x >= m && box.y >= m && box.x + box.width <= visibleW - m && box.y + box.height <= visibleH - m) return;
+    if (box && !bottomInset && (box.width > visibleW - 2 * m || box.height > visibleH - 2 * m)) {
       this.fitBounds(b, { margin: 1.3 });
       return;
     }
-    const cx = (b.minX + b.maxX) / 2;
-    const cy = (b.minY + b.maxY) / 2;
+    let cx = (b.minX + b.maxX) / 2;
+    let cy = (b.minY + b.maxY) / 2;
+    // (above a bottom panel: the middle of what's left of the view, not of all of it)
+    if (bottomInset) {
+      const r = this.container.getBoundingClientRect();
+      const mid = this.toPlan(r.left + this.size.width / 2, r.top + this.size.height / 2);
+      const low = this.toPlan(r.left + this.size.width / 2, r.top + this.size.height / 2 + bottomInset / 2);
+      if (mid && low) { cx += low.x - mid.x; cy += low.y - mid.y; }
+    }
     void this.controls.moveTo(cx, heightAt(doc.heights, doc.gridSize, cx, cy), cy, true);
     this.invalidate();
   }

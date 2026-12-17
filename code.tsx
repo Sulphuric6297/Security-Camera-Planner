@@ -49,7 +49,8 @@ import { NVRCard } from "./src/components/NVRCard";
 import { useProjectField, projectRef } from "./src/state/project";
 import { SitePickerMap } from "./src/components/SitePickerMap";
 import { CameraSetupPanel } from "./src/components/CameraSetupPanel";
-import { AppHeader, WorkflowStepId } from "./src/components/AppHeader";
+import { AppHeader, STEPS, WorkflowStepId } from "./src/components/AppHeader";
+import { SheetHandle } from "./src/components/SheetHandle";
 import { StepPanel } from "./src/components/StepPanel";
 import { ToolPanel, type ToolDefaults } from "./src/components/ToolPanel";
 import { ShortcutsDialog } from "./src/components/ShortcutsDialog";
@@ -94,6 +95,7 @@ import { SiteViewport } from "./src/viewport/SiteViewport";
 import type { SiteView } from "./src/viewport/SiteView";
 import type { ContextInfo, ViewCallbacks, ViewDoc, ViewTool } from "./src/viewport/types";
 import { planSvg } from "./src/lib/planSvg";
+import { useNarrow } from "./src/components/useNarrow";
 import { fenceBlocker } from "./src/lib/fenceLine";
 import { SPECIES, specOf, speciesOfPreset } from "./src/three/ezShapes";
 import { ROOFING_SCAN, SIDING_SCAN, scanUrl } from "./src/three/buildingLook";
@@ -217,6 +219,18 @@ export default function SecurityPlanner() {
   }, [groundDetail]);
   // Layout: the workflow sidebar on the left can be hidden for more map.
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  // On a phone: the map is the screen, the step panel and the selection's panel a bottom sheet over
+  // it at one of three heights (docs/REDESIGN.md, round 2)
+  const narrow = useNarrow();
+  // (small at first, so the map and its start card show; half once there's something to work on)
+  const [sheet, setSheet] = useState<"peek" | "half" | "full">("peek");
+  const [winH, setWinH] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 800));
+  useEffect(() => {
+    const on = () => setWinH(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const sheetPx = sheet === "peek" ? 132 : sheet === "half" ? Math.round(winH * 0.46) : winH - 56 - 8;
   // What the placing tools create (chosen in the tool panel before clicking).
   // Which kind of open part (porch, carport, patio) the add-open-part tool adds
   const [openPartKind, setOpenPartKind] = useState<OpenPartKind>("porch");
@@ -3440,7 +3454,7 @@ export default function SecurityPlanner() {
     const btn = (on: boolean) =>
       `relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${on ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30" : "text-slate-300 hover:text-white hover:bg-white/10"}`;
     return (
-      <div role="toolbar" aria-label="Tools" className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-2xl border border-white/10 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur">
+      <div role="toolbar" aria-label="Tools" className="absolute left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-2xl border border-white/10 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur max-w-[calc(100%-16px)] overflow-x-auto" style={{ bottom: narrow ? sheetPx + 8 : 16 }}>
         {tools.map(t => (
           <button
             key={t.mode}
@@ -4572,6 +4586,16 @@ export default function SecurityPlanner() {
   const showProjectSettings = rightPanelMode === "project" && isRightPanelOpen;
   // The right panel is an inspector: it shows only when there's something to inspect or set.
   const inspectorVisible = (!!selectedItem || showProjectSettings) && (!povCamId || povSettings);
+  // (on a phone, picking something opens its panel to half the screen, and the map brings it into
+  // view above the panel and the tool bar)
+  useEffect(() => {
+    if (!narrow || !inspectorVisible) return;
+    setSheet(s => (s === "peek" ? "half" : s));
+    if (selectedId) {
+      const t = window.setTimeout(() => viewRef.current?.reveal(selectedId, 0, Math.round(window.innerHeight * 0.46) + 80), 260);
+      return () => window.clearTimeout(t);
+    }
+  }, [narrow, inspectorVisible, selectedId]);
   const exportNoticeTone = exportNotice?.tone ?? "success";
   const exportNoticeClass =
     exportNoticeTone === "error"
@@ -5221,8 +5245,32 @@ export default function SecurityPlanner() {
         </div>
       )}
       {/* --- Left sidebar: the guided workflow (steps) --- */}
-      {sidebarOpen && !povCamId && (
-        <aside className="absolute top-14 left-0 bottom-0 w-[22rem] z-30 bg-zinc-900 border-r border-white/10 overflow-y-auto custom-scrollbar" aria-label="Steps panel">
+      {(narrow ? !inspectorVisible : sidebarOpen) && !povCamId && (
+        <aside
+          className={narrow
+            ? "absolute inset-x-0 bottom-0 z-40 bg-zinc-900 border-t border-white/10 rounded-t-2xl shadow-2xl overflow-y-auto custom-scrollbar transition-[height] duration-200"
+            : "absolute top-14 left-0 bottom-0 w-[22rem] z-30 bg-zinc-900 border-r border-white/10 overflow-y-auto custom-scrollbar"}
+          style={narrow ? { height: sheetPx } : undefined}
+          aria-label="Steps panel"
+          data-sheet={narrow ? sheet : undefined}
+        >
+          {narrow && (
+            <div className="sticky top-0 z-10 bg-zinc-900 pt-1.5 pb-2 px-3 border-b border-white/5">
+              <SheetHandle sheet={sheet} onSheet={setSheet} />
+              <nav aria-label="Step bar" className="flex gap-1 overflow-x-auto">
+                {STEPS.map((st, i) => (
+                  <button
+                    key={st.id}
+                    onClick={() => { setPovCamId(null); handleWorkflowStep(st.id); if (sheet === "peek") setSheet("half"); }}
+                    aria-current={activeStep === st.id ? "step" : undefined}
+                    className={`shrink-0 min-h-[44px] px-3 rounded-xl text-sm font-semibold flex items-center gap-1.5 ${activeStep === st.id ? "bg-emerald-600 text-white" : "bg-white/5 text-slate-300"}`}
+                  >
+                    <span className="text-[11px] opacity-70">{i + 1}</span> {st.label}
+                  </button>
+                ))}
+              </nav>
+            </div>
+          )}
           <div className="p-5 flex flex-col gap-5">
                           <StepPanel
                 step={activeStep}
@@ -5392,7 +5440,7 @@ export default function SecurityPlanner() {
         </div>
       )}
 
-      <div className="absolute z-0 overflow-hidden" style={{ top: 56, bottom: 0, left: sidebarOpen && !povCamId ? 352 : 0, right: 0 }}>
+      <div className="absolute z-0 overflow-hidden" style={{ top: 56, bottom: 0, left: sidebarOpen && !povCamId && !narrow ? 352 : 0, right: 0 }}>
         {(viewMode === "plan" || viewMode === "iso3d") && !povCamId && renderToolDock()}
         {(viewMode === "plan" || viewMode === "iso3d") && (isTerrainMode || (mode !== "select" && mode !== "measure" && mode !== "add-open-part" && mode !== "add-opening" && mode !== "add-wing")) && (
           <div className="absolute top-3 left-3 z-40 w-72 max-h-[calc(100%-6.5rem)] overflow-y-auto custom-scrollbar rounded-2xl border border-white/10 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur" aria-label="Tool options">
@@ -5951,10 +5999,10 @@ export default function SecurityPlanner() {
                   onNight={setPovNight}
                   settingsOpen={inspectorVisible}
                   onSettings={() => setPovSettings(v => !v)}
-                  rightInset={inspectorVisible ? 320 : 0}
+                  rightInset={inspectorVisible && !narrow ? 320 : 0}
                 />
               )}
-              rightInset={inspectorVisible ? 320 : 0}
+              rightInset={inspectorVisible && !narrow ? 320 : 0}
             />
                 {demAlignMode && demPreview && (
                   <div className="absolute top-4 left-4 z-40 w-80 rounded-xl border border-white/10 bg-zinc-900/90 shadow-xl backdrop-blur">
@@ -6093,8 +6141,8 @@ export default function SecurityPlanner() {
             )}
 
             {viewMode === "plan" && items.length === 0 && !backgroundImg && !isTerrainMode && mode === "select" && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-                <div className="pointer-events-auto w-[26rem] max-w-[90%] rounded-2xl border border-white/10 bg-zinc-900/95 shadow-2xl p-6 space-y-4 text-center">
+              <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none" style={narrow ? { bottom: sheetPx + 76 } : undefined}>
+                <div className="pointer-events-auto w-[26rem] max-w-[90%] rounded-2xl border border-white/10 bg-zinc-900/95 shadow-2xl p-6 max-md:p-4 space-y-4 max-md:space-y-3 text-center">
                   <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
                     <Mountain className="w-6 h-6" />
                   </div>
@@ -6118,7 +6166,7 @@ export default function SecurityPlanner() {
             )}
 
             {(viewMode === "plan" || viewMode === "iso3d") && !povCamId && (
-              <div className="absolute bottom-4 left-4 z-30 flex flex-col items-start gap-2 pointer-events-none">
+              <div className="absolute left-4 z-30 flex flex-col items-start gap-2 pointer-events-none" style={{ bottom: narrow ? sheetPx + 72 : 16 }}>
                 <div
                   ref={cameraReadoutRef}
                   data-testid="camera-readout"
@@ -6136,7 +6184,8 @@ export default function SecurityPlanner() {
                       Coverage zones
                       <input type="checkbox" checked={showDoriZones} onChange={e => setShowDoriZones(e.target.checked)} className="accent-emerald-500" />
                     </label>
-                    {showDoriZones && (
+                    {/* (on a phone, the colors' key only while the panel is small: the map is small) */}
+                    {showDoriZones && !(narrow && sheet !== "peek") && (
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
                         {DORI_LEVELS.map(level => (
                           <span key={level.id} className="flex items-center gap-1.5" title={level.hint}>
@@ -6319,11 +6368,11 @@ export default function SecurityPlanner() {
         </div>
 
         {/* What the selected camera sees: a window you can drag (it snaps to the edges), resize or minimize */}
-        {selectedCamera && showCameraPreview && viewMode !== "nvr" && !povCamId && (
+        {selectedCamera && showCameraPreview && viewMode !== "nvr" && !povCamId && !narrow && (
           <FloatingWindow
             label="Camera view"
             storageKey="scp.cameraViewPos"
-            rightInset={inspectorVisible ? 320 : 0}
+            rightInset={inspectorVisible && !narrow ? 320 : 0}
             width={previewWidth}
             onWidth={setPreviewWidth}
             minWidth={240}
@@ -6381,7 +6430,7 @@ export default function SecurityPlanner() {
             </div>
           </FloatingWindow>
         )}
-        {selectedCamera && !showCameraPreview && viewMode !== "nvr" && !povCamId && (
+        {selectedCamera && !showCameraPreview && viewMode !== "nvr" && !povCamId && !narrow && (
           <button
             onClick={() => setShowCameraPreview(true)}
             className="absolute bottom-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full bg-zinc-900/95 border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-xl hover:bg-zinc-800"
@@ -6391,7 +6440,15 @@ export default function SecurityPlanner() {
         )}
 
         {/* --- Properties Sidebar (Docked) --- */}
-        <div className={`absolute right-0 top-14 bottom-0 w-80 bg-zinc-900/95 backdrop-blur border-l border-white/10 shadow-2xl overflow-y-auto z-40 custom-scrollbar ${inspectorVisible ? "block" : "hidden"}`} aria-label="Inspector">
+        <div
+          className={`${narrow
+            ? "fixed inset-x-0 bottom-0 bg-zinc-900 border-t border-white/10 rounded-t-2xl transition-[height] duration-200"
+            : "absolute right-0 top-14 bottom-0 w-80 bg-zinc-900/95 backdrop-blur border-l border-white/10"} shadow-2xl overflow-y-auto z-40 custom-scrollbar ${inspectorVisible ? "block" : "hidden"}`}
+          style={narrow ? { height: sheetPx } : undefined}
+          aria-label="Inspector"
+          data-sheet={narrow ? sheet : undefined}
+        >
+          {narrow && <div className="sticky top-0 z-10 bg-zinc-900 pt-1.5 px-3"><SheetHandle sheet={sheet} onSheet={setSheet} /></div>}
           {selectedItem && !showProjectSettings ? (
             <div className="p-6 flex flex-col gap-6">
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
