@@ -12,6 +12,11 @@ test.describe("guided workflow and plan tools", () => {
     await expect(panel.getByRole("list", { name: "Buildings" }).getByRole("listitem")).toHaveCount(1);
     // Clicking a step does not drop the user into a tool
     await expect(page.getByText(/Click to place/)).toHaveCount(0);
+    // Everything that stands in a camera's way is offered here, fences and hedges too
+    await panel.getByRole("button", { name: /Fence or hedge/ }).click();
+    await expect(page.getByText(/Click to place a fence/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("button", { name: /Driveway, path or pool/ })).toBeVisible();
 
     await panel.getByRole("button", { name: /Next: Cameras/ }).click();
     await expect(panel).toHaveAttribute("data-step", "cameras");

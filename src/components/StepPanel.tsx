@@ -17,7 +17,8 @@ import {
   Trees,
   Upload,
   Wand2,
-  Route
+  Route,
+  Fence
 } from "lucide-react";
 import type { BuildingItem, CameraItem, CanvasItem } from "../types";
 import type { WorkflowStepId } from "./AppHeader";
@@ -28,7 +29,7 @@ import { isOwnBuilding } from "../lib/items";
 
 export const STEP_INFO: Record<WorkflowStepId, { n: number; title: string; blurb: string; next?: WorkflowStepId }> = {
   site: { n: 1, title: "Your site", blurb: "The satellite map, elevation and buildings for your property.", next: "buildings" },
-  buildings: { n: 2, title: "Buildings", blurb: "Check the buildings, fix heights and roofs, add trees and vehicles that block views.", next: "cameras" },
+  buildings: { n: 2, title: "Buildings", blurb: "Check the buildings, fix heights and roofs, and add what stands in a camera's way: trees, fences, hedges, vehicles.", next: "cameras" },
   cameras: { n: 3, title: "Cameras", blurb: "Mark what to protect, then add cameras until everything is green. Click right next to a wall to mount a camera there.", next: "review" },
   review: { n: 4, title: "Review coverage", blurb: "Check what's covered, find blind spots, and see every camera's view in 3D and on the camera wall.", next: "report" },
   report: { n: 5, title: "Report", blurb: "A PDF with the site plan, camera list and every camera's view." }
@@ -53,7 +54,7 @@ type Props = {
   onNext: (from: WorkflowStepId, to: WorkflowStepId) => void;
   onImportSite: () => void;
   onUploadBaseMap: () => void;
-  onTool: (tool: "add-building" | "trace-building" | "add-tree" | "add-parking" | "add-paving" | "add-camera") => void;
+  onTool: (tool: "add-building" | "trace-building" | "add-tree" | "add-parking" | "add-paving" | "add-fence" | "add-camera") => void;
   onView: (view: "plan" | "iso3d" | "nvr") => void;
   onReportPdf: () => void;
   onPlanPng: () => void;
@@ -147,8 +148,11 @@ export function StepPanel(props: Props) {
             <button onClick={() => props.onTool("add-parking")} className={action}>
               <Car className="w-4 h-4 text-slate-400" /> Add vehicle <span className={kbd}>P</span>
             </button>
-            <button onClick={() => props.onTool("add-paving")} className={`${action} col-span-2`} title="A driveway, walkway or patio on the ground">
-              <Route className="w-4 h-4 text-slate-400" /> Add a driveway or path <span className={kbd}>W</span>
+            <button onClick={() => props.onTool("add-fence")} className={action} title="A privacy fence, chain link, a wall or a hedge: solid ones block cameras' views">
+              <Fence className="w-4 h-4 text-slate-400" /> Fence or hedge <span className={kbd}>E</span>
+            </button>
+            <button onClick={() => props.onTool("add-paving")} className={action} title="A driveway, walkway, patio or pool on the ground">
+              <Route className="w-4 h-4 text-slate-400" /> Driveway, path or pool <span className={kbd}>W</span>
             </button>
           </div>
           <div className={card}>
