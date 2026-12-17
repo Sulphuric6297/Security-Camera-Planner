@@ -1,0 +1,45 @@
+// At the property with a phone: where you are on the map (the locate button, a dot in a circle as
+// wide as the phone is unsure) and a camera put where you stand (Move here, said how far first).
+// GlideLine's on-site tools. The location is Playwright's own, made up (near the test site).
+import { test, expect, importSite, itemsOfType, placeWithKey, SITE } from "./fixtures";
+
+const M_PER_DEG = 111320;
+/** A spot so many feet east and north of the test site's middle. */
+const near = (eastFt: number, northFt: number) => ({
+  latitude: SITE.lat + northFt / 3.28084 / M_PER_DEG,
+  longitude: SITE.lon + eastFt / 3.28084 / (M_PER_DEG * Math.cos((SITE.lat * Math.PI) / 180)),
+  accuracy: 3
+});
+
+test.describe("on site", () => {
+  test.use({ permissions: ["geolocation"], geolocation: near(60, -40) });
+
+  test("the locate button shows where you are; Move here puts the picked camera there, saying how far first", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await importSite(page);
+    await expect(page.getByTestId("my-location")).toHaveCount(0);
+    await page.getByTestId("locate-me").click();
+    await expect(page.getByTestId("locate-me")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("my-location")).toBeVisible({ timeout: 10_000 });
+    // A camera placed elsewhere, then put where you stand
+    await placeWithKey(page, "c", 0.3, 0.3);
+    const [cam] = await itemsOfType(page, "camera");
+    await page.getByTestId("move-here").click();
+    const check = page.getByTestId("move-here-check");
+    await expect(check).toBeVisible({ timeout: 15_000 });
+    await expect(check).toContainText(/Good · ± \d+ ft · moves \d+ ft/);
+    await page.getByTestId("move-here-go").click();
+    const geo = await page.evaluate(() => (window as any).__scpProject().planGeoRef);
+    const u = geo.unitsPerFoot;
+    const mid = { x: geo.area.x + geo.area.width / 2, y: geo.area.y + geo.area.height / 2 };
+    await expect.poll(async () => {
+      const [moved] = await itemsOfType(page, "camera");
+      return [Math.round((moved.x - mid.x) / u), Math.round((moved.y - mid.y) / u)];
+    }).toEqual([60, 40]);
+    expect(cam.x).not.toBe((await itemsOfType(page, "camera"))[0].x);
+    // Walking on: the dot follows; the button again stops showing it
+    await context.setGeolocation(near(80, -40));
+    await page.getByTestId("locate-me").click();
+    await expect(page.getByTestId("my-location")).toHaveCount(0);
+  });
+});

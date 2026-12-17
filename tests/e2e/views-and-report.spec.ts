@@ -239,6 +239,14 @@ test.describe("3D, camera views and report", () => {
     await page.getByTestId("tree-new-shape").click();
     await expect.poll(() => page.evaluate(() => typeof (window as any).__scpProject().items.find((i: any) => i.id === "t1").seed)).toBe("number");
     await expect.poll(async () => (await leaves())?.geo).not.toBe(maple);
+    // Its shape: where the branches start (low branches hide what's behind them), and a lean
+    const reshaped = (await leaves())!.geo;
+    await page.getByTestId("tree-shape").locator("summary").click();
+    await page.getByLabel("Branches start, percent up the trunk").fill("60");
+    await expect.poll(() => page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.id === "t1").crownBase)).toBe(0.6);
+    await expect.poll(async () => (await leaves())?.geo).not.toBe(reshaped);
+    await page.getByLabel("Lean in degrees").fill("12");
+    await expect.poll(() => page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.id === "t1").lean)).toBe(12);
     // Looking through a camera, the trees are drawn together (instanced), the same trees
     await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "t2", type: "tree", x: 430, y: 300, rotation: 0, radius: 10, height: 28, color: "#4a7a3a", treeType: "conifer" }, { id: "c1", type: "camera", x: 400, y: 380, rotation: -90, label: "Camera 1", description: "", fov: 90, hFov: 90, range: 200, color: "#3b82f6", pitch: -5, height: 8 }]));
     await page.evaluate(() => (window as any).__scpSelect("c1"));

@@ -30,6 +30,7 @@ import {
   Mountain,
   WandSparkles,
   ChevronDown,
+  Home,
   Target,
   Sun,
   Route,
@@ -46,6 +47,7 @@ import { NVRCard } from "./src/components/NVRCard";
 import { useProjectField, projectRef } from "./src/state/project";
 import type { Arrived } from "./src/components/SitePickerMap";
 import { SiteReady } from "./src/components/SiteReady";
+import { MoveHere } from "./src/components/MoveHere";
 import { SiteImportDialog, type ImportProgress, type ImportRow, type ImportRowId } from "./src/components/SiteImportDialog";
 import { CameraSetupPanel } from "./src/components/CameraSetupPanel";
 import { AppHeader, STEPS, WorkflowStepId } from "./src/components/AppHeader";
@@ -99,7 +101,7 @@ import type { ContextInfo, ViewCallbacks, ViewDoc, ViewTool } from "./src/viewpo
 import { planSvg } from "./src/lib/planSvg";
 import { useNarrow } from "./src/components/useNarrow";
 import { fenceBlocker } from "./src/lib/fenceLine";
-import { SPECIES, specOf, speciesOfPreset } from "./src/three/ezShapes";
+import { SPECIES, presetDefaults, specOf, speciesOfPreset } from "./src/three/ezShapes";
 import { ROOFING_SCAN, SIDING_SCAN, scanUrl } from "./src/three/buildingLook";
 import type { FenceStyle, RoofingKind, SidingKind } from "./src/types";
 
@@ -234,6 +236,17 @@ export default function SecurityPlanner() {
   // On a phone: the map is the screen, the step panel and the selection's panel a bottom sheet over
   // it at one of three heights (docs/REDESIGN.md, round 2)
   const narrow = useNarrow();
+  const [crashNow, setCrashNow] = useState(false);
+  // (a touch screen: no Esc or Enter to end a tool, so a Done bar shows while one is in use)
+  const coarsePointer = useMemo(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches, []);
+  if (crashNow) throw new Error("A test of the error screen");
+  // (the window's width: the tool bar keeps its names only where the map has room for them)
+  const [windowW, setWindowW] = useState(() => (typeof window === "undefined" ? 1600 : window.innerWidth));
+  useEffect(() => {
+    const on = () => setWindowW(window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
   // (small at first, so the map and its start card show; half once there's something to work on)
   const [sheet, setSheet] = useState<"peek" | "half" | "full">("peek");
   const [winH, setWinH] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 800));
@@ -371,6 +384,8 @@ export default function SecurityPlanner() {
     // Read access for the automated test suite: undo stack position.
     (window as any).__scpHistory = () => ({ index: historyIndexRef.current, length: historyRef.current.length });
     (window as any).__scpSelect = (id: string | null) => setSelectedId(id);
+    // (the tests' way to see the error screen: the app fails on its next draw)
+    (window as any).__scpCrash = () => setCrashNow(true);
   }
   const canUndo = historyVersion >= 0 && historyIndexRef.current > 0;
   const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
@@ -3566,37 +3581,49 @@ export default function SecurityPlanner() {
 
   // Bottom-center tool dock over the map (2D and 3D): the placing tools, terrain, undo/redo.
   const renderToolDock = () => {
-    const tools: { mode: ToolMode; icon: React.ComponentType<{ className?: string }>; label: string; key: string }[] = [
-      { mode: "select", icon: Move, label: "Select and move", key: "V" },
-      { mode: "add-camera", icon: Camera, label: "Add camera", key: "C" },
-      { mode: "add-target", icon: Target, label: "Mark a spot to protect", key: "M" },
-      { mode: "trace-building", icon: WandSparkles, label: "Trace a roof from the map", key: "R" },
-      { mode: "add-building", icon: Square, label: "Add building", key: "B" },
-      { mode: "add-tree", icon: Trees, label: "Add tree", key: "T" },
-      { mode: "add-parking", icon: Car, label: "Add vehicle", key: "P" },
-      { mode: "add-paving", icon: Route, label: "Add a driveway, walkway or patio", key: "W" },
-      { mode: "add-fence", icon: FenceIcon, label: "Add a fence or wall", key: "E" },
-      { mode: "add-label", icon: Type, label: "Add text", key: "L" },
-      { mode: "measure", icon: Ruler, label: "Measure a distance", key: "D" }
+    // (GlideLine's tool bar: each tool's icon with its name under it and its key, in groups: what
+    // cameras are for, what's in their way, and notes; then the ground, then undo)
+    const tools: { mode: ToolMode; icon: React.ComponentType<{ className?: string }>; label: string; short: string; key: string; group: number }[] = [
+      { mode: "select", icon: Move, label: "Select and move", short: "Select", key: "V", group: 0 },
+      { mode: "add-camera", icon: Camera, label: "Add camera", short: "Camera", key: "C", group: 1 },
+      { mode: "add-target", icon: Target, label: "Mark a spot to protect", short: "Spot", key: "M", group: 1 },
+      { mode: "trace-building", icon: WandSparkles, label: "Trace a roof from the map", short: "Trace", key: "R", group: 2 },
+      { mode: "add-building", icon: Square, label: "Add building", short: "Building", key: "B", group: 2 },
+      { mode: "add-tree", icon: Trees, label: "Add tree", short: "Tree", key: "T", group: 2 },
+      { mode: "add-parking", icon: Car, label: "Add vehicle", short: "Vehicle", key: "P", group: 2 },
+      { mode: "add-paving", icon: Route, label: "Add a driveway, walkway or patio", short: "Paving", key: "W", group: 2 },
+      { mode: "add-fence", icon: FenceIcon, label: "Add a fence or wall", short: "Fence", key: "E", group: 2 },
+      { mode: "add-label", icon: Type, label: "Add text", short: "Text", key: "L", group: 3 },
+      { mode: "measure", icon: Ruler, label: "Measure a distance", short: "Measure", key: "D", group: 3 }
     ];
-    const btn = (on: boolean) =>
-      `relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${on ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30" : "text-slate-300 hover:text-white hover:bg-white/10"}`;
+    // (a phone, or a map with too little room beside the panels: icons only, to fit)
+    const freeW = windowW - 20 - (sidebarOpen ? 362 : 0) - (inspectorVisible ? 330 : 0);
+    const iconsOnly = narrow || freeW < 940;
+    const btn = (on: boolean) => iconsOnly
+      ? `relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${on ? "bg-emerald-500 text-zinc-950" : "text-slate-300 hover:text-white hover:bg-white/10"}`
+      : `relative min-w-[52px] h-[50px] px-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors ${on ? "bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/20" : "text-slate-300 hover:text-white hover:bg-white/10"}`;
+    const name = (short: string, key?: string) => iconsOnly
+      ? (key ? <span className="absolute bottom-0.5 right-1 text-[8px] font-bold opacity-50">{key}</span> : null)
+      : <span className="text-[10.5px] font-semibold leading-none whitespace-nowrap">{short}{key && <sub className="ml-0.5 text-[8px] font-bold opacity-60">{key}</sub>}</span>;
+    const sep = <span className="w-px h-7 bg-white/10 mx-1 shrink-0" />;
     return (
-      <div role="toolbar" aria-label="Tools" className="absolute left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-2xl border border-white/10 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur max-w-[calc(100%-16px)] overflow-x-auto" style={{ bottom: narrow ? sheetPx + 8 : 16 }}>
-        {tools.map(t => (
-          <button
-            key={t.mode}
-            onClick={() => { setIsTerrainMode(false); setMode(mode === t.mode && t.mode !== "select" ? "select" : t.mode); }}
-            title={`${t.label} (${t.key})`}
-            aria-label={t.label}
-            aria-pressed={mode === t.mode && !isTerrainMode}
-            className={btn(mode === t.mode && !isTerrainMode)}
-          >
-            <t.icon className="w-5 h-5" />
-            <span className="absolute bottom-0.5 right-1 text-[8px] font-bold opacity-50">{t.key}</span>
-          </button>
+      <div role="toolbar" aria-label="Tools" className="absolute -translate-x-1/2 z-40 flex items-center gap-0.5 rounded-2xl ring-1 ring-white/10 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur max-w-[calc(100%-16px)] overflow-x-auto" style={{ bottom: narrow ? sheetPx + 8 : 16, left: !narrow && inspectorVisible ? "calc(50% - 165px)" : "50%" }}>
+        {tools.map((t, i) => (
+          <React.Fragment key={t.mode}>
+            {i > 0 && tools[i - 1].group !== t.group && sep}
+            <button
+              onClick={() => { setIsTerrainMode(false); setMode(mode === t.mode && t.mode !== "select" ? "select" : t.mode); }}
+              title={`${t.label} (${t.key})`}
+              aria-label={t.label}
+              aria-pressed={mode === t.mode && !isTerrainMode}
+              className={btn(mode === t.mode && !isTerrainMode)}
+            >
+              <t.icon className="w-5 h-5" />
+              {name(t.short, t.key)}
+            </button>
+          </React.Fragment>
         ))}
-        <span className="w-px h-6 bg-white/10 mx-1" />
+        {sep}
         <button
           onClick={() => { setMode("select"); setIsTerrainMode(v => !v); }}
           title="Shape the terrain"
@@ -3605,13 +3632,16 @@ export default function SecurityPlanner() {
           className={btn(isTerrainMode)}
         >
           <Mountain className="w-5 h-5" />
+          {name("Ground")}
         </button>
-        <span className="w-px h-6 bg-white/10 mx-1" />
+        {sep}
         <button onClick={handleUndo} disabled={!canUndo} className={`${btn(false)} disabled:opacity-30`} title="Undo (Ctrl/⌘+Z)" aria-label="Undo">
           <Undo className="w-5 h-5" />
+          {name("Undo")}
         </button>
         <button onClick={handleRedo} disabled={!canRedo} className={`${btn(false)} disabled:opacity-30`} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">
           <Redo className="w-5 h-5" />
+          {name("Redo")}
         </button>
       </div>
     );
@@ -5070,7 +5100,7 @@ export default function SecurityPlanner() {
         <aside
           className={narrow
             ? "absolute inset-x-0 bottom-0 z-40 bg-zinc-900 border-t border-white/10 rounded-t-2xl shadow-2xl overflow-y-auto custom-scrollbar transition-[height] duration-200"
-            : "absolute top-14 left-0 bottom-0 w-[22rem] z-30 bg-zinc-900 border-r border-white/10 overflow-y-auto custom-scrollbar"}
+            : "absolute top-[70px] left-2.5 bottom-2.5 w-[22rem] z-30 rounded-2xl bg-zinc-900/95 ring-1 ring-white/10 shadow-xl overflow-y-auto custom-scrollbar"}
           style={narrow ? { height: sheetPx } : undefined}
           aria-label="Steps panel"
           data-sheet={narrow ? sheet : undefined}
@@ -5180,7 +5210,13 @@ export default function SecurityPlanner() {
 
       {/* --- Top Header --- */}
       <AppHeader
-        className="absolute top-0 left-0 right-0"
+        className={narrow ? "absolute top-0 left-0 right-0" : "absolute top-2.5 left-2.5 right-2.5"}
+        floating={!narrow}
+        status={(() => {
+          const spots = targetResults.size, met = [...targetResults.values()].filter(r => r.met).length;
+          if (!spots) return items.some(i => i.type === "camera") ? { text: "No spots marked", tone: "none" as const, onClick: () => { setPovCamId(null); handleWorkflowStep("cameras"); setMode("add-target"); } } : null;
+          return { text: met === spots ? `All ${spots} spot${spots === 1 ? "" : "s"} covered` : `${met} of ${spots} spots covered`, tone: met === spots ? "ok" as const : "warn" as const, onClick: () => { setPovCamId(null); handleWorkflowStep("review"); } };
+        })()}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(v => !v)}
         onGoTo={() => setGoToOpen(true)}
@@ -5262,8 +5298,17 @@ export default function SecurityPlanner() {
         </div>
       )}
 
-      <div className="absolute z-0 overflow-hidden" style={{ top: 56, bottom: 0, left: sidebarOpen && !povCamId && !narrow ? 352 : 0, right: 0 }}>
+      {/* (the map: a rounded card in the frame, as GlideLine's; a phone's fills the screen under the bar) */}
+      <div className={`absolute z-0 overflow-hidden ${narrow ? "" : "rounded-2xl ring-1 ring-white/10 shadow-xl"}`} style={narrow ? { top: 56, bottom: 0, left: 0, right: 0 } : { top: 70, bottom: 10, left: sidebarOpen && !povCamId ? 372 : 10, right: 10 }}>
         {(viewMode === "plan" || viewMode === "iso3d") && !povCamId && renderToolDock()}
+        {/* While a tool is in use on a touch screen (no Esc or Enter there): Undo and Done above the
+            tool bar (GlideLine's draw bar) */}
+        {(viewMode === "plan" || viewMode === "iso3d") && !povCamId && (narrow || coarsePointer) && mode !== "select" && (
+          <div role="toolbar" aria-label="Drawing" data-testid="draw-bar" className="absolute left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 rounded-full bg-zinc-900/95 ring-1 ring-white/10 p-1.5 shadow-2xl" style={{ bottom: (narrow ? sheetPx + 8 : 16) + 64 }}>
+            <button onClick={handleUndo} disabled={!canUndo} className="h-11 px-4 rounded-full text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-35">Undo</button>
+            <button onClick={() => setMode("select")} className="h-11 px-5 rounded-full text-sm font-bold bg-emerald-500 text-zinc-950 hover:bg-emerald-400">Done</button>
+          </div>
+        )}
         {(viewMode === "plan" || viewMode === "iso3d") && (isTerrainMode || (mode !== "select" && mode !== "measure" && mode !== "add-open-part" && mode !== "add-opening" && mode !== "add-wing")) && (
           <div className="absolute top-3 left-3 z-40 w-72 max-h-[calc(100%-6.5rem)] overflow-y-auto custom-scrollbar rounded-2xl border border-white/10 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur" aria-label="Tool options">
               {isTerrainMode ? (
@@ -5821,11 +5866,27 @@ export default function SecurityPlanner() {
                   onNight={setPovNight}
                   settingsOpen={inspectorVisible}
                   onSettings={() => setPovSettings(v => !v)}
-                  rightInset={inspectorVisible && !narrow ? 320 : 0}
+                  rightInset={inspectorVisible && !narrow ? 330 : 0}
                 />
               )}
-              rightInset={inspectorVisible && !narrow ? 320 : 0}
+              rightInset={inspectorVisible && !narrow ? 330 : 0}
+              controlsTop={narrow ? 12 : 58}
             />
+            {/* The view switch at the map's top right (GlideLine's), the map's controls under it */}
+            {!narrow && !povCamId && (
+              <div className="absolute top-2.5 z-30 flex items-center rounded-xl bg-zinc-900/90 ring-1 ring-white/10 p-1 shadow-lg backdrop-blur" role="tablist" aria-label="View" style={{ right: 10 + (inspectorVisible ? 330 : 0) }}>
+                {([
+                  { id: "plan", label: "2D", title: "Plan view (2)" },
+                  { id: "iso3d", label: "3D", title: "3D view (3)" },
+                  { id: "nvr", label: <LayoutGrid className="w-4 h-4" />, title: "Camera wall: every camera's view" }
+                ] as { id: ViewMode; label: React.ReactNode; title: string }[]).map(v => (
+                  <button key={v.id} role="tab" title={v.title} aria-selected={viewMode === v.id} onClick={() => { setPovCamId(null); setViewMode(v.id); }}
+                    className={`px-3 h-8 flex items-center rounded-lg text-sm font-bold transition-colors ${viewMode === v.id ? "bg-white/[0.14] text-white" : "text-slate-400 hover:text-white"}`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+            )}
                 {demAlignMode && demPreview && (
                   <div className="absolute top-4 left-4 z-40 w-80 rounded-xl border border-white/10 bg-zinc-900/90 shadow-xl backdrop-blur">
                     <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
@@ -5964,25 +6025,27 @@ export default function SecurityPlanner() {
 
             {viewMode === "plan" && items.length === 0 && !backgroundImg && !isTerrainMode && mode === "select" && (
               <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none" style={narrow ? { bottom: sheetPx + 76 } : undefined}>
-                <div className="pointer-events-auto w-[26rem] max-w-[90%] rounded-2xl border border-white/10 bg-zinc-900/95 shadow-2xl p-6 max-md:p-4 space-y-4 max-md:space-y-3 text-center">
+                {/* (GlideLine's start card: what the app is for, one big way in, and the other ways under it) */}
+                <div className="pointer-events-auto w-[27rem] max-w-[90%] rounded-[22px] ring-1 ring-white/10 bg-zinc-900/95 shadow-2xl p-6 max-md:p-4 flex flex-col gap-2.5 text-center">
                   <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
-                    <Mountain className="w-6 h-6" />
+                    <Camera className="w-6 h-6" />
                   </div>
-                  <div>
-                    <h2 className="text-lg font-semibold text-slate-100">Start your camera plan</h2>
-                    <p className="text-sm text-slate-400 mt-1">Bring in your property's satellite map, elevation and buildings, then place cameras and see exactly what each one covers.</p>
+                  <div className="mb-1.5">
+                    <h2 className="text-[19px] font-bold text-slate-50">Start your camera plan</h2>
+                    <p className="text-[13.5px] text-slate-400 mt-1">Bring in your property, place cameras, and see exactly what each one will see.</p>
                   </div>
-                  <button onClick={openElevationDialog} className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">
-                    Find my property
+                  <button onClick={openElevationDialog} className="w-full h-12 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[15px] font-bold text-zinc-950 inline-flex items-center justify-center gap-2">
+                    <Home className="w-[18px] h-[18px]" /> Find my property
                   </button>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button onClick={() => fileInputRef.current?.click()} className="py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200">
-                      Upload a map or floor plan
-                    </button>
-                    <button onClick={() => setMode("add-camera")} className="py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200">
-                      Start on a blank grid
-                    </button>
-                  </div>
+                  <button onClick={() => setMode("add-camera")} className="w-full h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-sm font-semibold text-slate-100">
+                    Start on a blank grid
+                  </button>
+                  <button onClick={() => fileInputRef.current?.click()} className="w-full h-10 rounded-full text-[13px] font-semibold text-slate-300 hover:text-white hover:bg-white/[0.06]">
+                    Upload a map or floor plan
+                  </button>
+                  <button onClick={() => setShowShortcuts(true)} className="text-[13px] font-semibold text-emerald-300 hover:text-emerald-200 mt-0.5">
+                    New here? See how it works
+                  </button>
                 </div>
               </div>
             )}
@@ -6194,7 +6257,7 @@ export default function SecurityPlanner() {
           <FloatingWindow
             label="Camera view"
             storageKey="scp.cameraViewPos"
-            rightInset={inspectorVisible && !narrow ? 320 : 0}
+            rightInset={inspectorVisible && !narrow ? 330 : 0}
             width={previewWidth}
             onWidth={setPreviewWidth}
             minWidth={240}
@@ -6265,7 +6328,7 @@ export default function SecurityPlanner() {
         <div
           className={`${narrow
             ? "fixed inset-x-0 bottom-0 bg-zinc-900 border-t border-white/10 rounded-t-2xl transition-[height] duration-200"
-            : "absolute right-0 top-14 bottom-0 w-80 bg-zinc-900/95 backdrop-blur border-l border-white/10"} shadow-2xl overflow-y-auto z-40 custom-scrollbar ${inspectorVisible ? "block" : "hidden"}`}
+            : "absolute right-2.5 top-2.5 bottom-2.5 w-80 rounded-2xl bg-zinc-900/95 backdrop-blur ring-1 ring-white/10"} shadow-2xl overflow-y-auto z-40 custom-scrollbar ${inspectorVisible ? "block" : "hidden"}`}
           style={narrow ? { height: sheetPx } : undefined}
           aria-label="Inspector"
           data-sheet={narrow ? sheet : undefined}
@@ -6329,6 +6392,16 @@ export default function SecurityPlanner() {
                     />
                   </div>
                 )}
+
+              {/* At the property: put it where you're standing (your location on, from the map's locate button) */}
+              {(selectedItem.type === "camera" || selectedItem.type === "target" || selectedItem.type === "recorder" || selectedItem.type === "pole" || selectedItem.type === "tree") && !selectedItem.locked && (
+                <div className={panelSection}>
+                  <MoveHere item={selectedItem} unitsPerFoot={planGeoRef?.unitsPerFoot ?? 1} onMove={(at) => {
+                    updateItem(selectedItem.id, { x: at.x, y: at.y, ...(selectedItem.type === "camera" && (selectedItem as CameraItem).mount?.type === "building" ? { mount: { ...(selectedItem as CameraItem).mount!, type: "free" as const } } : {}) } as Partial<CanvasItem>);
+                    setTimeout(() => saveHistory(), 30);
+                  }} />
+                </div>
+              )}
 
               {selectedItem.type === "pole" && (() => {
                 const pole = selectedItem as PoleItem;
@@ -7285,6 +7358,32 @@ export default function SecurityPlanner() {
                         >
                           <Shuffle className="w-3.5 h-3.5" /> New shape
                         </button>
+                        {/* (GlideLine's tree settings: how it's built and how it leans; low branches hide what's behind them) */}
+                        {(() => {
+                          const spec = specOf(shape, tree.variant ?? variantOf(tree.id, shape));
+                          const base = presetDefaults(SPECIES[shape].find(sp => sp.id === current)?.presets[0] ?? spec.preset);
+                          const limbMin = shape === "conifer" ? 20 : 1, limbMax = shape === "conifer" ? 140 : 14;
+                          const row = (label: string, value: number, min: number, max: number, step: number, said: string, on: (v: number) => void, aria: string) => (
+                            <label className="block text-[11px] text-slate-400">
+                              <span className="flex justify-between"><span>{label}</span><span className="text-slate-300">{said}</span></span>
+                              <input type="range" aria-label={aria} min={min} max={max} step={step} value={value} onChange={e => on(Number(e.target.value))} onPointerUp={() => saveHistory()} className="w-full accent-emerald-500" />
+                            </label>
+                          );
+                          const crown = Math.round((tree.crownBase ?? base.crownBase) * 100), trunk = Math.round((tree.trunk ?? 1) * 100), leaves = Math.round((tree.fullness ?? 1) * 100);
+                          return (
+                            <details className="rounded-lg bg-white/[0.04] px-2.5 py-1.5" data-testid="tree-shape">
+                              <summary className="cursor-pointer text-[11px] font-semibold text-slate-300">Shape: branches, trunk, leaves, lean</summary>
+                              <div className="mt-2 space-y-2">
+                                {row("Branches start", crown, 0, 90, 1, `${crown}% up the trunk`, v => updateItem(tree.id, { crownBase: v / 100, species: current }), "Branches start, percent up the trunk")}
+                                {row(shape === "conifer" ? "Branches" : "Limbs", Math.round(tree.limbs ?? base.limbs), limbMin, limbMax, 1, String(Math.round(tree.limbs ?? base.limbs)), v => updateItem(tree.id, { limbs: v, species: current }), "How many limbs")}
+                                {row("Trunk", trunk, 40, 250, 5, trunk === 100 ? "As grown" : trunk < 100 ? `Thinner (${trunk}%)` : `Thicker (${trunk}%)`, v => updateItem(tree.id, { trunk: v / 100, species: current }), "Trunk thickness, percent")}
+                                {row("Leaves", leaves, 25, 180, 5, leaves === 100 ? "As grown" : leaves < 100 ? `Sparser (${leaves}%)` : `Fuller (${leaves}%)`, v => updateItem(tree.id, { fullness: v / 100, species: current }), "Leaves, percent")}
+                                {row("Lean", Math.round(tree.lean ?? 0), 0, 30, 1, tree.lean ? `${Math.round(tree.lean)}°` : "Upright", v => updateItem(tree.id, { lean: v }), "Lean in degrees")}
+                                {!!tree.lean && row("Leans toward", Math.round(tree.leanDir ?? 0), 0, 359, 5, `${Math.round(tree.leanDir ?? 0)}°`, v => updateItem(tree.id, { leanDir: v }), "Lean direction in degrees")}
+                              </div>
+                            </details>
+                          );
+                        })()}
                       </div>
                     );
                   })()}

@@ -25,6 +25,16 @@ test.describe("on a phone", () => {
     await expect(ready).toBeHidden();
   });
 
+  test("a tool in use shows Undo and Done (no Esc on a phone); Done puts the tool away", async ({ page }) => {
+    await expect(page.getByTestId("draw-bar")).toHaveCount(0);
+    await page.getByRole("button", { name: "Measure a distance" }).click();
+    const bar = page.getByTestId("draw-bar");
+    await expect(bar).toBeVisible();
+    await bar.getByRole("button", { name: "Done" }).click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Select and move" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("the map fills the screen; the steps are a small bottom sheet with big step buttons", async ({ page }) => {
     const plan = (await page.getByTestId("plan").boundingBox())!;
     expect(plan.x).toBeLessThan(1);
@@ -78,7 +88,9 @@ test.describe("on a computer", () => {
     const panel = page.getByRole("complementary", { name: "Steps panel" });
     await expect(panel).not.toHaveAttribute("data-sheet", /.+/);
     const box = (await panel.boundingBox())!;
-    expect(box.x).toBeLessThan(1);
+    // (a card floating in from the window's edge, GlideLine's layout)
+    expect(box.x).toBeGreaterThan(0);
+    expect(box.x).toBeLessThan(16);
     expect(box.width).toBeLessThan(400);
     await expect(page.getByRole("navigation", { name: "Step bar" })).toHaveCount(0);
   });

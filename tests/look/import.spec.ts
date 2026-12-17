@@ -50,3 +50,13 @@ test("neighborhood from OpenStreetMap", async ({ page }) => {
   await page.waitForTimeout(6000);
   await shot(page, "osm-7-3d");
 });
+
+test("main screen: camera wall and a phone", async ({ page }) => {
+  test.setTimeout(240_000);
+  await run(page, "main-");
+  await page.getByTestId("site-ready-start").click();
+  await placeWithKey(page, "c", 0.55, 0.62);
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Camera wall: every camera's view" }).click().catch(async () => { await page.getByTitle("Camera wall: every camera's view").click(); });
+  await shot(page, "main-6-wall");
+});

@@ -3,7 +3,8 @@
 // hedge) and height in its panel.
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { cameraSees, type CoverageCamera } from "../../src/lib/coverage";
-import { fenceBlocker, fenceLine } from "../../src/lib/fenceLine";
+import { fenceBlocker, fenceLine, fenceWalls } from "../../src/lib/fenceLine";
+import { visibilityPolygon } from "../../src/lib/planGeom";
 import { test, expect, itemsOfType, placeWithKey } from "./fixtures";
 
 // A 4 MP camera with a 90° lens at 9 ft, looking east (+x), a little down.
@@ -16,6 +17,17 @@ const cam = (over: Partial<CoverageCamera> = {}): CoverageCamera => ({
 const fence = (at: number, style: string, heightFt = 6) => ({ id: "f1", x: at, y: 0, rotation: 0, path: [{ x: 0, y: -30 }, { x: 0, y: 30 }], fenceStyle: style, fenceHeight: heightFt });
 
 pure.describe("fences and walls (pure logic)", () => {
+  pure("a camera's fan on the map stops at a privacy fence taller than the camera, not at one it looks over", () => {
+    // A camera at the middle looking east (0 deg) 100 ft; a 6 ft board fence across its view 30 ft away
+    const fence = { id: "f", type: "paving", kind: "fence", x: 30, y: 0, rotation: 0, path: [{ x: 0, y: -40 }, { x: 0, y: 40 }], fenceStyle: "boards", fenceHeight: 6 };
+    const reach = (walls: ReturnType<typeof fenceWalls>) => Math.max(...visibilityPolygon({ x: 0, y: 0 }, 100, 60, 0, walls).map(p => Math.hypot(p.x, p.y)));
+    pureExpect(reach([])).toBeGreaterThan(99);
+    pureExpect(reach(fenceWalls([fence], 4))).toBeLessThan(36);
+    // (a camera at 9 ft sees over the 6 ft fence; rail fences never stop it)
+    pureExpect(reach(fenceWalls([fence], 9))).toBeGreaterThan(99);
+    pureExpect(reach(fenceWalls([{ ...fence, fenceStyle: "rail" }], 4))).toBeGreaterThan(99);
+  });
+
   pure("a fence's line is its path turned and moved into place", () => {
     const line = fenceLine({ x: 10, y: 5, rotation: 90, path: [{ x: 0, y: -4 }, { x: 0, y: 4 }] });
     pureExpect(line[0].x).toBeCloseTo(14, 5);

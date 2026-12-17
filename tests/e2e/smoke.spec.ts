@@ -37,4 +37,16 @@ test.describe("app shell", () => {
       await expect(panel).not.toContainText(gone);
     }
   });
+
+  test("a failure shows what went wrong and Reload, not a blank page", async ({ page, errors }) => {
+    await page.evaluate(() => (window as any).__scpCrash());
+    const screen = page.getByTestId("app-error");
+    await expect(screen).toBeVisible();
+    await expect(screen).toContainText("Something went wrong");
+    await expect(screen).toContainText("A test of the error screen");
+    await expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    // (the failure is still the page's uncaught error, as any other would be: expected here)
+    await expect.poll(() => errors.length).toBeGreaterThan(0);
+    errors.length = 0;
+  });
 });

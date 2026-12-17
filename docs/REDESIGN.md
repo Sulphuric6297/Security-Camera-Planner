@@ -374,6 +374,24 @@ The design (built):
 5. **Phones.** The same map full screen; the panel a sheet along the bottom with Import site at its
    top; pinch to zoom; the card a bottom sheet.
 
+## Round 4: the main screen in GlideLine's layout
+
+Round 2 added pieces (the Map panel, the phone sheet, Go to, mounting advice) but the main screen
+kept the old app's shape: a flat bar across the top, a panel nailed to the left edge, the map
+running into the corners, an unlabeled row of tool icons. GlideLine, built on this app's engine,
+reshaped all of that, and its people find their way without a manual. Its layout, in this app's
+dark slate and emerald:
+
+| Part | GlideLine's way, here |
+| --- | --- |
+| Frame | Every part a rounded card floating 10 px in from the window's edge over a dark frame: the bar, the step's panel, the map, the selection's panel |
+| Top bar | The plan's name and its file actions on the left; the steps in the middle as one pill, each its icon and name, the current one lit and a done one ticked; on the right a status chip (GlideLine's "No problems"; here, how many marked spots the cameras cover, which opens Review), Go to, More and Help |
+| Map | The 2D / 3D / camera-wall switch at the map's top right (it was in the top bar), the map's own controls under it |
+| Tool bar | Each tool's icon with its name and key under it, in groups (cameras and spots; what's in their way; notes; the ground; undo), centred in the free part of the map; icons only where there's no room for names (a phone, or a narrow window with both panels open) |
+| Start | A card in the middle of the map: what the app is for, one big way in (Find my property), the other ways under it, and how it works |
+
+Phones keep round 2's layout (a full-width bar, the map under it, the sheet at the bottom).
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.

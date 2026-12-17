@@ -51,6 +51,7 @@ import { disposeObjectDeep } from "../three/dispose";
 import type { BuildingItem, CameraItem, CanvasItem, Opening, ImageItem, LabelItem, ParkingItem, PavingItem, PoleItem, RecorderItem, TargetItem, TreeItem } from "../types";
 import { Ground } from "./ground";
 import { buildCoverageFan, buildFrustumLines } from "./coverage";
+import { fenceWalls } from "../lib/fenceLine";
 import type { P, ViewCallbacks, ViewDoc, ViewInfo, ViewTool } from "./types";
 
 CameraControls.install({ THREE });
@@ -1544,7 +1545,8 @@ export class SiteView {
     const doc = this.doc;
     if (!doc) return;
     const obstacles = doc.items.filter(i => i.type === "building" || i.type === "tree") as (BuildingItem | TreeItem)[];
-    const obstacleSig = JSON.stringify(obstacles.map(o => (o.type === "building" ? [o.x, o.y, o.rotation, (o as BuildingItem).points, o.width, o.height] : [o.x, o.y, (o as TreeItem).radius, (o as TreeItem).width])));
+    const fenceSig = doc.items.filter(i => i.type === "paving" && (i as PavingItem).kind === "fence").map(i => { const f = i as PavingItem; return [f.x, f.y, f.rotation, f.path, f.fenceStyle, f.fenceHeight]; });
+    const obstacleSig = JSON.stringify([obstacles.map(o => (o.type === "building" ? [o.x, o.y, o.rotation, (o as BuildingItem).points, o.width, o.height] : [o.x, o.y, (o as TreeItem).radius, (o as TreeItem).width])), fenceSig]);
     const cones = doc.cones;
     const seen = new Set<string>();
     for (const item of doc.items) {
@@ -1560,7 +1562,7 @@ export class SiteView {
         this.coverageGroup.remove(entry.obj);
         disposeObjectDeep(entry.obj);
       }
-      const obj = show ? buildCoverageFan(doc, cam, pos, cameraMountHeight(cam), obstacles) : null;
+      const obj = show ? buildCoverageFan(doc, cam, pos, cameraMountHeight(cam), [...obstacles, ...fenceWalls(doc.items, cameraMountHeight(cam))]) : null;
       if (obj) this.coverageGroup.add(obj);
       this.fans.set(cam.id, { obj, sig });
     }
@@ -3468,7 +3470,7 @@ export class SiteView {
     if (item.type === "camera") {
       const cam = item as CameraItem;
       const obstacles = doc.items.filter(i => i.type === "building" || i.type === "tree") as (BuildingItem | TreeItem)[];
-      this.ghostFan = buildCoverageFan(doc, cam, cameraPlanPosition(cam, doc.items), cameraMountHeight(cam), obstacles);
+      this.ghostFan = buildCoverageFan(doc, cam, cameraPlanPosition(cam, doc.items), cameraMountHeight(cam), [...obstacles, ...fenceWalls(doc.items, cameraMountHeight(cam))]);
       if (this.ghostFan) this.fx.add(this.ghostFan);
     }
     this.invalidate();

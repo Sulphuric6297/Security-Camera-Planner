@@ -81,12 +81,12 @@ real redesign: GlideLine's layout, in this app's theme, designed around the rese
 (`docs/REDESIGN.md`) and the guiding principle.
 
 - [ ] Screenshot GlideLine's and this app's main screens side by side; write down the layout to
-      build (header, side panel, tool bar, inspector, view switch, map controls), in `docs/REDESIGN.md`
-- [ ] Build the new header
-- [ ] Build the new side panel (steps and the selection)
-- [ ] Build the new tool bar
-- [ ] Build the new selection panel (inspector)
-- [ ] Map controls and view switch
+      build (header, side panel, tool bar, inspector, view switch, map controls), in `docs/REDESIGN.md` — built, in PR #3
+- [ ] Build the new header — built, in PR #3
+- [ ] Build the new side panel (steps and the selection) — built, in PR #3
+- [ ] Build the new tool bar — built, in PR #3
+- [ ] Build the new selection panel (inspector) — built, in PR #3
+- [ ] Map controls and view switch — built, in PR #3
 - [ ] Check every step (Site, Buildings, Cameras, Review, Report) on the new layout, desktop and phone
 
 ## C. Everything else from GlideLine that helps (request 9)
@@ -125,21 +125,22 @@ The 3D scene:
 - [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
       `createAmenity`), and power lines (`parkProps.ts`)
 - [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`)
-- [ ] Coverage fans stop at solid fences on the map too (today only the numbers do)
+- [ ] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
 - [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
       tall grass by area (`grassMaps.ts`)
 - [ ] Walk the yard at eye level (GlideLine's stand-and-walk view)
 - [ ] Freestanding decks, stairs and retaining walls (`three/structures.ts`)
 
 Editing and the interface:
-- [ ] Your location on the map, placing a camera where you stand, and an on-site view by GPS and
-      compass (`MyLocation.tsx`, `PlaceByGps.tsx`, `OnSite.tsx`)
-- [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`)
-- [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`)
+- [ ] Your location on the map and placing a camera where you stand (`MyLocation.tsx`,
+      `PlaceByGps.tsx`) — built, in PR #3
+- [ ] An on-site view by GPS and compass: look through the planned camera with the phone (`OnSite.tsx`)
+- [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`) — built, in PR #3
+- [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
 - [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`)
 - [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`)
 - [ ] One fast tooltip system (`tooltips.ts`)
-- [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`)
+- [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
 - [ ] Feet or meters (`units.ts`)
 - [ ] Lag recorder (`PerfPanel.tsx`)
 
