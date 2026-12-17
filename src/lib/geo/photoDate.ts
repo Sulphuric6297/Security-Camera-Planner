@@ -32,7 +32,8 @@ export const seasonOf = (date: string | undefined, lat: number): PhotoSeason | u
 
 /** A date as the import says it: "June 2023", or "May 2021 to June 2023". */
 export const photoDateText = (p: Pick<PhotoDate, "date" | "dateTo">) => {
-  const say = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  // (a year alone where only the year is known)
+  const say = (d: string) => (/^\d{4}-\d\d/.test(d) ? new Date(`${d.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : d.slice(0, 4));
   const a = say(p.date), b = p.dateTo ? say(p.dateTo) : a;
   return a === b ? a : `${a} to ${b}`;
 };

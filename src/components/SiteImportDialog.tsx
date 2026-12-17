@@ -8,6 +8,8 @@ import type { BuildingCandidate } from "../lib/geo/buildings";
 import { SITE_MAX_WIDTH_FT, selectionFromBounds, type GeoBounds } from "../lib/geo/core";
 import type { PlaceSuggestion } from "../lib/geo/geocode";
 import type { MapImagerySource } from "../lib/geo/imagery";
+import type { PhotoChoice, PhotoSourceId } from "../lib/geo/photoSources";
+import { photoDateText } from "../lib/geo/photoDate";
 
 export type ImportRowId = "photo" | "ground" | "buildings" | "trees" | "cars" | "osm";
 export type ImportRow = { id: ImportRowId; label: string; state: "waiting" | "coming" | "done" | "not-here" | "failed"; source?: string; value?: string };
@@ -77,6 +79,11 @@ export function SiteImportDialog(p: {
   onCrownScale: (v: number) => void;
   /** The newest LiDAR survey over the frame (null: none; undefined: still looking). */
   survey: { year: number } | null | undefined;
+  /** The photos the frame can have, best first (undefined: still looking), and the one picked
+   * (null: the best). */
+  photos?: PhotoChoice[];
+  photo?: PhotoSourceId | null;
+  onPhoto?: (id: PhotoSourceId | null) => void;
   exaggeration: number;
   onExaggeration: (v: number) => void;
   candidates: BuildingCandidate[];
@@ -235,12 +242,38 @@ export function SiteImportDialog(p: {
     </div>
   );
   const photo = p.imagery !== "streets";
+  // The photo that will come in: the one picked, or the best
+  const photos = p.photos ?? [];
+  const chosen = photos.find(c => c.id === p.photo) ?? photos[0];
+  const photoWhen = (c: PhotoChoice) => [c.date ? photoDateText({ date: c.date, dateTo: c.dateTo }) : "", c.season === "leaf-on" ? "in leaf" : c.season === "leaf-off" ? "trees bare" : ""].filter(Boolean).join(", ");
+  const photoShort = (c: PhotoChoice) => c.label.replace(/ aerial photo| satellite/gi, "").replace(/\s*\(.*\)$/, "");
+  const inches = (c: PhotoChoice) => Math.max(1, Math.round((c.metersPerPx * 100) / 2.54));
+  const photoChoiceEl = p.imagery === "satellite" && photos.length > 1 && (
+    <div className="rounded-xl bg-white/[0.035] p-2" role="radiogroup" aria-label="Which photo" data-testid="photo-choices">
+      <div className="text-[12.5px] font-semibold text-slate-300 px-1 pb-1.5">Which photo</div>
+      <div className="flex flex-col gap-1">
+        {photos.slice(0, 4).map((c, i) => {
+          const on = chosen?.id === c.id;
+          return (
+            <button key={c.id} type="button" role="radio" aria-checked={on} data-photo={c.id} onClick={() => p.onPhoto?.(i === 0 ? null : c.id)}
+              className={`flex items-center gap-2 text-left px-2.5 py-1.5 rounded-lg text-[12.5px] ${on ? "bg-emerald-500/15 ring-1 ring-emerald-400/50 text-slate-50" : "bg-white/[0.04] hover:bg-white/[0.08] text-slate-300"}`}>
+              <span className="flex-1 min-w-0">
+                <span className="font-semibold">{photoShort(c)}</span>
+                {i === 0 && <span className="ml-1.5 text-[10.5px] font-bold uppercase tracking-wide text-emerald-300">Best</span>}
+                <span className="block text-[11.5px] text-slate-400 truncate">{[photoWhen(c), `${inches(c)} in detail`, c.nir ? "infrared" : ""].filter(Boolean).join(" · ")}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
   const treesValue = p.survey === undefined ? "" : p.survey ? `measured from the air · ${p.survey.year || "USGS"} survey` : "from the photo";
   const pills = (
     <div className="flex flex-wrap gap-2" data-testid="import-what" data-here={p.survey === undefined ? "looking" : "ready"}>
       {p.imagery === "keep"
         ? <Pill testid="photo" icon={<ImageIcon size={15} />} label="Your own map" on fixed />
-        : <Pill testid="photo" icon={<ImageIcon size={15} />} label={photo ? "Photo" : "Street map"} value={photo ? "satellite" : "OpenStreetMap"} aria={photo ? "Photo (satellite): switch to a street map" : "Street map: switch to the satellite photo"} on onChange={() => p.onImagery(photo ? "streets" : "satellite")} />}
+        : <Pill testid="photo" icon={<ImageIcon size={15} />} label={photo ? "Photo" : "Street map"} value={photo ? (chosen ? [photoShort(chosen), chosen.date ? photoWhen(chosen) : ""].filter(Boolean).join(" · ") : "satellite") : "OpenStreetMap"} aria={photo ? "Photo (satellite): switch to a street map" : "Street map: switch to the satellite photo"} on onChange={() => p.onImagery(photo ? "streets" : "satellite")} />}
       <Pill testid="ground" icon={<Mountain size={15} />} label="Ground" on fixed />
       <Pill testid="buildings" icon={<Warehouse size={15} />} label="Buildings" value={p.buildings && p.candidates.length ? `${kept} of ${p.candidates.length}` : undefined} on={p.buildings} onChange={p.onBuildings} aria="3D buildings" />
       <Pill testid="trees" icon={<Trees size={15} />} label="Trees" value={p.trees ? treesValue : undefined} on={p.trees} onChange={p.onTrees} aria="Place trees (measured from the air, or from the photo)" />
@@ -387,6 +420,7 @@ export function SiteImportDialog(p: {
       {buildingsEl}
       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mt-1">What comes in</div>
       {pills}
+      {photoChoiceEl}
       {errorEl}
       {p.again && <p className="text-[12px] text-amber-200/90" data-testid="import-again">Replaces the map, ground and imported buildings and trees. Your cameras and edits stay.</p>}
       {!narrow && goBtn}

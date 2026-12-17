@@ -4,7 +4,8 @@ import { osmFeaturesFrom } from "../../src/lib/geo/osm";
 import { decodeMvt, tileFeatures } from "../../src/lib/geo/vectorTiles";
 import { clipLine, notATree, osmItems } from "../../src/lib/osmItems";
 import { ROOF_COLORS, snapRoof } from "../../src/lib/roofColors";
-import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withOsm, withTilesOnly, mvtTile, mvtGeom, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
+import { featuresFromFound, pixelToLatLon } from "../../src/lib/geo/photoNature";
+import { test, expect, importSite, siteReady, itemsOfType, placeWithKey, project, terrainRelief, withNaip, withOsm, withTilesOnly, mvtTile, mvtGeom, SITE, OSM_SCENE, ROOFS, DETECTED_CENTER, PHOTO_TREE, PHOTO_CAR } from "./fixtures";
 
 test.describe("Import Site", () => {
   test("search, select area, review buildings, import imagery + elevation + buildings", async ({ page }) => {
@@ -437,4 +438,74 @@ pure.describe("building lookup (pure logic)", () => {
       globalThis.fetch = realFetch;
     }
   });
+});
+
+test.describe("Which photo (the federal aerial photo, a state's own, Esri's)", () => {
+  test("the frame lists the photos it can have, best first, each with its date, season and detail; the pond comes in by the infrared", async ({ page }) => {
+    await withNaip(page);
+    await page.locator('nav[aria-label="Steps"] button').first().click();
+    await page.getByLabel("Search address").fill("123 Main St Fra");
+    await page.getByRole("button", { name: /123 Main St/ }).click();
+    const which = page.getByRole("radiogroup", { name: "Which photo" });
+    // Both photos are in leaf; Esri's is sharper here (12 in against 24 in), so it's the best and
+    // picked; the summer aerial photo, with its infrared band, is a click away
+    await expect(which.getByRole("radio")).toHaveCount(2, { timeout: 15_000 });
+    const esri = which.locator('[data-photo="esri"]'), naip = which.locator('[data-photo="naip"]');
+    await expect(esri).toHaveAttribute("aria-checked", "true");
+    await expect(esri).toContainText("Best");
+    await expect(esri).toContainText("June 2023, in leaf · 12 in detail");
+    await expect(naip).toContainText("July 2024, in leaf · 24 in detail · infrared");
+    await naip.click();
+    await expect(naip).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("bring-photo")).toContainText("NAIP");
+    await page.getByTestId("import-site").click();
+    const said = await siteReady(page);
+    await expect(page.getByTestId("ready-photo")).toContainText("July 2024 · in leaf");
+    await expect(page.getByTestId("ready-photo")).toContainText("NAIP");
+    // The pond on the photo, told from the lawn by the infrared, comes in as water
+    expect(said).toMatch(/Saw 1 pond on the photo \(by its infrared\)/);
+    expect(said).not.toMatch(/water from OpenStreetMap/);
+    const water = (await itemsOfType(page, "paving")).filter((p: any) => p.kind === "water");
+    expect(water).toHaveLength(1);
+    const ft = 3.28084, w = water[0], [W, H] = [400, 280];
+    // (its middle on the pond: 40 m east and 22 m north of the site's middle)
+    expect(Math.abs(w.x - (W / 2 + 40 * ft))).toBeLessThan(15);
+    expect(Math.abs(w.y - (H / 2 - 22 * ft))).toBeLessThan(15);
+  });
+
+  test("left as it is, the best photo comes in", async ({ page }) => {
+    await withNaip(page);
+    await page.locator('nav[aria-label="Steps"] button').first().click();
+    await page.getByLabel("Search address").fill("123 Main St Fra");
+    await page.getByRole("button", { name: /123 Main St/ }).click();
+    const which = page.getByRole("radiogroup", { name: "Which photo" });
+    await expect(which.locator('[data-photo="esri"]')).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
+    await page.getByTestId("import-site").click();
+    await siteReady(page);
+    await expect(page.getByTestId("ready-photo")).toContainText("June 2023 · in leaf");
+    await expect(page.getByTestId("ready-photo")).toContainText("Esri");
+    // (a plain lawn shows no woods or water: nothing made up from it)
+    expect((await itemsOfType(page, "paving")).filter((p: any) => p.kind === "water")).toHaveLength(0);
+  });
+});
+
+pure("what the photo shows, placed on the earth: outlines simplified, pixels to latitude and longitude (pure logic)", () => {
+  const b = { north: 40.001, south: 40.0, west: -100.001, east: -100.0 };
+  const at = pixelToLatLon(b, 100, 50);
+  pureExpect(at({ x: 0, y: 0 })).toEqual({ lat: 40.001, lon: -100.001 });
+  pureExpect(at({ x: 100, y: 50 }).lat).toBeCloseTo(40.0, 9);
+  pureExpect(at({ x: 50, y: 25 }).lon).toBeCloseTo(-100.0005, 9);
+  // A square traced pixel by pixel comes back as its four corners
+  const edge: { x: number; y: number }[] = [];
+  for (let i = 0; i < 10; i++) edge.push({ x: 10 + i, y: 10 });
+  for (let i = 0; i < 10; i++) edge.push({ x: 20, y: 10 + i });
+  for (let i = 0; i < 10; i++) edge.push({ x: 20 - i, y: 20 });
+  for (let i = 0; i < 10; i++) edge.push({ x: 10, y: 20 - i });
+  const found = { w: 100, h: 50, mask: null, woods: [{ outline: edge, areaPx: 100 }], water: [], trees: [{ x: 50, y: 25, radiusPx: 4, heightFt: 42 }], shadow: null };
+  const { features, trees } = featuresFromFound(found, b, 0.3);
+  pureExpect(features).toHaveLength(1);
+  pureExpect(features[0].kind).toBe("woods");
+  pureExpect((features[0] as any).points.length).toBeLessThanOrEqual(5);
+  pureExpect(trees[0].heightFt).toBe(42);
+  pureExpect(trees[0].crownM).toBeCloseTo(1.2, 5);
 });

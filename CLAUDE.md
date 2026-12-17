@@ -12,10 +12,11 @@ Static React + Vite + TypeScript app, hosted on GitHub Pages. No API keys, no ba
   ZIP code, the coordinates of their property, their name or email, photos or screenshots of
   their place, or anything else personal. That covers code, tests, fixtures, docs, file names,
   commit messages, pull requests and the deployed site. The repository is public.
-- **No real address, place name, person or business anywhere in the repository, ever** (the
-  owner's standing rule): not in code, tests, fixtures, file names, docs, commits or pull requests.
-  Examples, fixtures and walkthroughs use made-up places ("123 Main St, Springfield"). Credits a
-  data license requires stay, as does the public LiDAR survey list, until the owner says otherwise.
+- **No real street address anywhere in the repository, ever** (the owner's standing rule): not
+  in code, tests, fixtures, file names, docs, commits or pull requests. Examples, fixtures and
+  walkthroughs use made-up places ("123 Main St, Springfield"). Company, agency and data-source
+  names are fine (the owner's words: "I don't care about other names of companies"), and their
+  services may be used and credited.
 - The owner's own plan files and screenshots of them stay local (scratch folders, git-excluded
   `zz-*` files) and are never committed. Git authors use the owner's GitHub no-reply email.
 - A check runs on every commit (`scripts/privacy-check.mjs`, hooked up by `npm ci`): it refuses a
@@ -75,7 +76,7 @@ Useful commands:
 | Spec | Area |
 | --- | --- |
 | `smoke.spec.ts` | App loads, the error screen (what went wrong, Reload) instead of a blank page, the tour (Show me around), onboarding, steps, 2D/3D/camera-wall views, tool and view shortcuts |
-| `import-site.spec.ts` | What's mapped around the home (roads, sidewalks, driveways, parking, water, fences, hedges, mapped trees and woods, street lights; cut at the site's edge, replaced on re-import, its switch, row and card line; `withOsm` serves a made-up neighborhood; `withTilesOnly` has every Overpass server busy and the map tiles answer), the vector tile reader,, mapped roof shapes and heights, no tree on a road, lot, walk or water or at a street light, the full-screen import: address search, the place chip and Search again, drawing or moving the area, what comes in (switches with their sources), building review, auto-aligning outlines to the photo + manual nudge, the checklist while it comes in, the card of what came in (with when the photo was taken), imagery + elevation + building import, re-import (opens on the frame) and merge |
+| `import-site.spec.ts` | What's mapped around the home (roads, sidewalks, driveways, parking, water, fences, hedges, mapped trees and woods, street lights; cut at the site's edge, replaced on re-import, its switch, row and card line; `withOsm` serves a made-up neighborhood; `withTilesOnly` has every Overpass server busy and the map tiles answer), the vector tile reader,, mapped roof shapes and heights, no tree on a road, lot, walk or water or at a street light, the full-screen import: address search, the place chip and Search again, drawing or moving the area, what comes in (switches with their sources), building review, auto-aligning outlines to the photo + manual nudge, the checklist while it comes in, the card of what came in (with when the photo was taken), imagery + elevation + building import, re-import (opens on the frame) and merge, which photo (each the frame can have, best first, with its date, season and detail; `withNaip` serves a made-up federal aerial photo with an infrared band), a pond found on the photo by its infrared, what the photo shows placed on the earth (pure logic) |
 | `plan-editing.spec.ts` | Placing every item type (top-down and tilted) at real size, vehicle types (all facing the same way, resized as a whole), dragging items, building corner/edge/height/rotate handles, unselected buildings pan instead of moving, undo/redo, duplicate, nudge, delete + Undo toast, map-style panning, wheel zoom never spins a turned view, vehicles shown as their real 3D model (length, paint) |
 | `camera.spec.ts` | A camera on a street light or utility pole (placed by it, or from the pole's panel), mounting advice (too high or steep for faces, doorbell height, tilted to the ground, facing a low sun; pure logic) and its one-click fix, aim handle sets rotation and tilt, field-of-view and range handles, dragging a camera onto a wall mounts it, lens/mount/resolution presets, DORI distances, wall mounting, building rotation |
 | `terrain.spec.ts` | Contours off by default and toggleable; sculpted terrain not overwritten by elevation; the brush works as fast at a low frame rate; Woods brush plants/clears trees, with Undo |
@@ -109,7 +110,7 @@ When you add a feature in a new area, add a new spec file and a row to this tabl
 - `tests/e2e/fixtures.ts` **stubs all network traffic.** Tiles, geocoding, Overpass, USA
   Structures and elevation return fixed local data (OpenFreeMap's tiles are refused unless a test serves them); the list of USGS LiDAR surveys is empty unless a
   test calls `withLidar` (a made-up survey from `tests/fixtures/lidar`), and OpenStreetMap has only the
-  house unless a test calls `withOsm` (a made-up neighborhood). The test site sits at made-up round
+  house unless a test calls `withOsm` (a made-up neighborhood); the federal aerial photo service answers only when a test calls `withNaip` (a made-up summer photo with an infrared band and a pond). The test site sits at made-up round
   coordinates (40, -100). So tests are fast, deterministic and
   offline, and they never call real map services. If you add a new external service, stub it
   there (anything not stubbed is aborted).

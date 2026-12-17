@@ -1,5 +1,7 @@
 import { summerFills, missedBySurvey } from "./src/lib/summerTrees";
-import { fetchPhotoDate, photoDateText, seasonText, type PhotoDate } from "./src/lib/geo/photoDate";
+import { natureFromPhoto } from "./src/lib/geo/photoNature";
+import { photoDateText, seasonText, type PhotoDate } from "./src/lib/geo/photoDate";
+import { photoChoices, type PhotoChoice, type PhotoSourceId } from "./src/lib/geo/photoSources";
 import { createPortal } from "react-dom";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -167,6 +169,10 @@ export default function SecurityPlanner() {
   // what has come in (drawn on the map as it lands)
   const [pickerFit, setPickerFit] = useState<{ bounds: GeoBounds; key: number } | null>(null);
   const [surveyHere, setSurveyHere] = useState<{ year: number } | null | undefined>(undefined);
+  // The photos the frame can have (GlideLine's photo choices: the federal aerial photo, a state's
+  // own, Esri's), best first, and the one picked (null: the best)
+  const [photosHere, setPhotosHere] = useState<PhotoChoice[] | undefined>(undefined);
+  const [photoPick, setPhotoPick] = useState<PhotoSourceId | null>(null);
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const [importArrived, setImportArrived] = useState<Arrived | null>(null);
   const [siteReady, setSiteReady] = useState<{ name: string; rows: ImportRow[]; size: string; said: string } | null>(null);
@@ -1032,8 +1038,10 @@ export default function SecurityPlanner() {
     if (!showElevationDialog || !siteBounds) return;
     let gone = false;
     setSurveyHere(undefined);
+    setPhotosHere(undefined);
     const t = window.setTimeout(() => {
       lidarSurveyOver(siteBounds).then(s => { if (!gone) setSurveyHere(s ? { year: s.year } : null); }, () => { if (!gone) setSurveyHere(null); });
+      photoChoices(siteBounds, { timeoutMs: 6000 }).then(c => { if (!gone) setPhotosHere(c); }, () => { if (!gone) setPhotosHere([]); });
     }, 300);
     return () => { gone = true; window.clearTimeout(t); };
   }, [siteBounds, showElevationDialog]);
@@ -1231,6 +1239,7 @@ export default function SecurityPlanner() {
       let partialImagery = false;
       let imagerySource = "";
       let photoTaken: PhotoDate | null = null;
+      let natureJob: Promise<Awaited<ReturnType<typeof natureFromPhoto>> | null> = Promise.resolve(null);
 
       // Fine terrain grid (~160 cells across) for detailed elevation.
       const nextGrid = clamp(Math.round(selection.widthFt / 160), 2, 20);
@@ -1241,19 +1250,27 @@ export default function SecurityPlanner() {
         const heightFt = Math.max(1, Math.round(selection.heightFt / nextGrid)) * nextGrid;
         row("photo", { state: "coming", source: MAP_IMAGERY_SOURCES[imagery].label });
         say(`Downloading the ${imagery === "satellite" ? "satellite photo" : "street map"}…`);
-        // (when the photo was taken, from Esri's record of it, meanwhile: GlideLine's photo date)
-        const dateJob = imagery === "satellite" ? fetchPhotoDate(getGeoBounds(location, widthFt, heightFt), 19) : Promise.resolve(null);
-        const map = await fetchMapImagery(location, widthFt, heightFt, imagery);
+        // (the photo picked, or the best the frame has: the federal aerial photo, a state's own or
+        // Esri's, with its date, season and infrared band where it has one)
+        const map = await fetchMapImagery(location, widthFt, heightFt, imagery, { photo: photoPick ?? undefined, choices: photosHere });
         {
           // ("Esri satellite (~23 cm/pixel)": the source, and its detail in inches)
           const label = map.sourceLabel || MAP_IMAGERY_SOURCES[imagery].label;
           const cm = /~?(\d+(?:\.\d+)?)\s*cm\/pixel/.exec(label);
           const detail = map.partial ? "Some tiles missing" : cm ? `${Math.max(1, Math.round(Number(cm[1]) / 2.54))} in detail` : "Done";
           row("photo", { state: "done", source: label.replace(/\s*\(.*\)\s*$/, ""), value: detail });
-          photoTaken = await dateJob;
+          const c = map.photo;
+          photoTaken = c?.date ? { date: c.date, dateTo: c.dateTo, season: c.season, kind: c.kind, metersPerPx: c.metersPerPx } : null;
           if (photoTaken) row("photo", { value: [photoDateText(photoTaken), seasonText(photoTaken.season)].filter(Boolean).join(" · "), source: [label.replace(/\s*\(.*\)\s*$/, ""), detail === "Done" ? "" : detail].filter(Boolean).join(" · ") });
         }
         setImportArrived({ bounds: getGeoBounds(location, widthFt, heightFt), photo: map.url, trees: [] });
+        // What the photo shows of nature (GlideLine's): woods, water, and the lone trees' heights
+        // from their shadows; with the near-infrared band where the photo has one. Meanwhile.
+        if (imagery === "satellite" && (importTreesCars || importOsm)) {
+          const c = map.photo;
+          natureJob = natureFromPhoto(map.url, widthFt, getGeoBounds(location, widthFt, heightFt), { nir: map.nir, date: c?.date && /^\d{4}-\d\d-\d\d$/.test(c.date) ? c.date : undefined, season: c?.season })
+            .catch(err => { console.info("Nature on the photo", err); return null; });
+        }
         partialImagery = map.partial;
         imagerySource = map.sourceLabel;
         canvas = { width: widthFt, height: heightFt };
@@ -1496,6 +1513,7 @@ export default function SecurityPlanner() {
       }
       let found: { trees: TreeItem[]; vehicles: ParkingItem[] } | null = null;
       let summerCount = 0;
+      let photoWoods = 0, photoWater = 0, photoWoodsTrees = 0;
       if ((importTreesCars || importCars) && imagery === "satellite" && importedImage) {
         if (importCars) row("cars", { state: "coming" });
         say(importCars ? "Finding trees and parked cars on the photo…" : "Finding trees on the photo…");
@@ -1512,6 +1530,17 @@ export default function SecurityPlanner() {
           const missed = fill ? missedBySurvey(covered, tuned, lidar!.canopy).map(p => p.t) : [];
           summerCount = missed.length;
           found.trees = !importTreesCars ? [] : lidar ? found.trees.filter(t => !lidar.covers((t.x - area.x) / unitsPerFoot, (t.y - area.y) / unitsPerFoot) || missed.includes(t)) : found.trees;
+          // (each one's height from its shadow on the photo, where the shadow shows: GlideLine's)
+          const nature = await natureJob;
+          if (nature?.trees.length) {
+            const g = geoBounds;
+            const spot = (t: { lat: number; lon: number }) => ({ x: area.x + ((t.lon - g.west) / (g.east - g.west)) * area.width, y: area.y + ((g.north - t.lat) / (g.north - g.south)) * area.height });
+            const tall = nature.trees.filter(t => t.heightFt).map(t => ({ ...spot(t), h: t.heightFt! }));
+            found.trees = found.trees.map(t => {
+              const m = tall.find(n => Math.hypot(n.x - t.x, n.y - t.y) < Math.max(t.radius, 8 * unitsPerFoot));
+              return m ? { ...t, height: Math.round(m.h) * unitsPerFoot } : t;
+            });
+          }
         }
       }
       {
@@ -1548,14 +1577,39 @@ export default function SecurityPlanner() {
       // Roads, driveways, sidewalks, parking, water, fences, hedges and mapped trees
       if (importOsm) {
         say("Bringing in roads, paths and more from OpenStreetMap…");
-        const features = await osmJob;
+        const osmGot = await osmJob;
+        // (woods and water seen on the photo, where the map has none there and no survey measured
+        // the trees: they go in the way the mapped ones do, woods filled with trees, ponds level)
+        const nature = await natureJob;
+        const inside = (pt: { lat: number; lon: number }, pts: { lat: number; lon: number }[]) => pointInPolygonXY({ x: pt.lon, y: pt.lat }, pts.map(q => ({ x: q.lon, y: q.lat })));
+        const mid = (pts: { lat: number; lon: number }[]) => ({ lat: pts.reduce((t, q) => t + q.lat, 0) / pts.length, lon: pts.reduce((t, q) => t + q.lon, 0) / pts.length });
+        const mappedAreas = (osmGot ?? []).filter(f => f.geom === "area") as { kind: string; points: { lat: number; lon: number }[] }[];
+        const photoFeatures = (nature?.features ?? []).filter(f => {
+          if (f.geom !== "area") return false;
+          const m = mid(f.points);
+          if (mappedAreas.some(a => a.kind === f.kind && inside(m, a.points))) return false;
+          if (f.kind === "woods") {
+            if (!importTreesCars || lidar?.coversAll) return false;
+            const g = geoBounds;
+            const x = ((m.lon - g.west) / (g.east - g.west)) * realWidthFt, y = ((g.north - m.lat) / (g.north - g.south)) * realHeightFt;
+            return !lidar?.covers(x, y);
+          }
+          return true;
+        });
+        photoWoods = photoFeatures.filter(f => f.kind === "woods").length;
+        photoWater = photoFeatures.filter(f => f.kind === "water").length;
+        const features = osmGot ? [...osmGot, ...photoFeatures] : photoFeatures.length ? photoFeatures : null;
         if (!features) row("osm", { state: "failed", source: "OpenStreetMap didn't answer" });
         else {
           const now = currentItemsRef.current;
           const outlines = (now.filter(i => i.type === "building") as BuildingItem[]).map(b => buildingWorldPoints(b));
           // (the trees that stand already: your own, the measured ones and the photo's, placed just now)
           const standing = [...(now.filter(i => i.type === "tree" && !(i as TreeItem).importSource) as TreeItem[]), ...measuredTrees, ...(found?.trees ?? [])].map(t => ({ x: t.x, y: t.y }));
-          const { items: mapped, counts: c } = osmItems(features, { bounds: geoBounds, area, unitsPerFoot }, { trees: standing, buildings: outlines });
+          const { items: mapped, counts: all } = osmItems(features, { bounds: geoBounds, area, unitsPerFoot }, { trees: standing, buildings: outlines });
+          // (what came from the photo said apart from what's mapped)
+          const pc = photoFeatures.length ? osmItems(photoFeatures, { bounds: geoBounds, area, unitsPerFoot }, { trees: standing, buildings: outlines }).counts : null;
+          const c = pc ? { ...all, water: Math.max(0, all.water - pc.water), trees: Math.max(0, all.trees - pc.trees) } : all;
+          photoWoodsTrees = pc?.trees ?? 0;
           // (the measured and photo trees that stand on a road, a lot, a walk or in water, or are a
           // street light's head, taken out: GlideLine's treeFree and its posts)
           const free = notATree(mapped, unitsPerFoot);
@@ -1591,6 +1645,9 @@ export default function SecurityPlanner() {
           const said = [c.roads && `${c.roads} road${c.roads === 1 ? "" : "s"}`, c.driveways && `${c.driveways} driveway${c.driveways === 1 ? "" : "s"}`, c.paths && `${c.paths} sidewalk${c.paths === 1 ? "" : "s"} or path${c.paths === 1 ? "" : "s"}`, c.parking && `${c.parking} parking lot${c.parking === 1 ? "" : "s"}`, c.water && `${c.water} water`, c.fences && `${c.fences} fence${c.fences === 1 ? "" : "s"} or hedge${c.fences === 1 ? "" : "s"}`, c.trees && `${c.trees} mapped tree${c.trees === 1 ? "" : "s"}`, c.lights && `${c.lights} street light${c.lights === 1 ? "" : "s"} or pole${c.lights === 1 ? "" : "s"}`].filter(Boolean) as string[];
           row("osm", mapped.length ? { state: "done", value: mapped.length.toLocaleString(), source: said.join(", ") + (osmFrom === "tiles" ? " (from the map tiles: no fences or trees)" : "") } : { state: "not-here", source: "nothing mapped here" });
           if (said.length) objectsText += ` Brought in ${said.join(", ")} from OpenStreetMap.`;
+          // (what the photo itself showed: woods filled with trees, water)
+          const seen = [photoWoods && `${photoWoods} stand${photoWoods === 1 ? "" : "s"} of trees (${photoWoodsTrees} trees)`, photoWater && `${photoWater} pond${photoWater === 1 ? "" : "s"}`].filter(Boolean);
+          if (seen.length) objectsText += ` Saw ${seen.join(" and ")} on the photo${nature?.nir ? " (by its infrared)" : ""}.`;
           objectsText += doorSaid;
         }
       }
@@ -5148,6 +5205,9 @@ export default function SecurityPlanner() {
           crownScale={crownScale}
           onCrownScale={setCrownScale}
           survey={surveyHere}
+          photos={photosHere}
+          photo={photoPick}
+          onPhoto={setPhotoPick}
           exaggeration={elevationExaggeration}
           onExaggeration={setElevationExaggeration}
           candidates={buildingCandidates}

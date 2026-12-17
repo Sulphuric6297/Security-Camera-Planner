@@ -1,5 +1,6 @@
 import { clamp } from "../../constants";
 import { ELEVATION_TILE_SIZE, FEET_PER_METER, GeoBounds, SiteLocation, getGeoBounds, latToPixel, loadTileMosaic, lonToPixel, mercatorBbox } from "./core";
+import { IMAGE_SERVICES, photoChoices, serviceImageUrl, targetMetersPerPx, type ImageService, type PhotoChoice, type PhotoSourceId } from "./photoSources";
 
 
 export type MapImagerySource = "satellite" | "streets";
@@ -79,14 +80,15 @@ export const fetchArcgisExportImage = async (
   bounds: GeoBounds,
   widthPx: number,
   heightPx: number,
-  attribution: string
+  attribution: string | null,
+  opts: { bands?: string; maxPx?: number; map?: boolean; wms?: ImageService["wms"] } = {}
 ) => {
   const out = document.createElement("canvas");
   out.width = widthPx;
   out.height = heightPx;
   const ctx = out.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("Canvas unavailable");
-  const chunk = 2048;
+  const chunk = Math.min(2048, opts.maxPx ?? 2048);
   const lonPerPx = (bounds.east - bounds.west) / widthPx;
   const latPerPx = (bounds.north - bounds.south) / heightPx;
   const jobs: Promise<void>[] = [];
@@ -98,18 +100,10 @@ export const fetchArcgisExportImage = async (
       const east = west + w * lonPerPx;
       const north = bounds.north - py * latPerPx;
       const south = north - h * latPerPx;
-      const params = new URLSearchParams({
-        bbox: mercatorBbox({ west, east, north, south }),
-        bboxSR: "3857",
-        imageSR: "3857",
-        size: `${w},${h}`,
-        adjustAspectRatio: "false",
-        format: "jpg",
-        interpolation: "RSP_BilinearInterpolation",
-        f: "image"
-      });
+      // (an image service's exportImage, a map service's export or a WMS's GetMap; a band or bands)
+      const src = serviceImageUrl(serviceUrl, opts, mercatorBbox({ west, east, north, south }), w, h, { bands: opts.bands });
       jobs.push((async () => {
-        const res = await fetch(`${serviceUrl}/exportImage?${params.toString()}`);
+        const res = await fetch(src);
         if (!res.ok) throw new Error(`Imagery service ${res.status}`);
         const blob = await res.blob();
         if (!blob.type.startsWith("image/")) throw new Error("Imagery service returned no image");
@@ -130,7 +124,7 @@ export const fetchArcgisExportImage = async (
     total++;
   }
   if (blank / Math.max(total, 1) > 0.3) throw new Error("Imagery service has no coverage here");
-  drawAttribution(ctx, widthPx, heightPx, attribution);
+  if (attribution) drawAttribution(ctx, widthPx, heightPx, attribution);
   return out.toDataURL("image/jpeg", 0.92);
 };
 
@@ -138,29 +132,66 @@ export const MAP_IMAGERY_MAX_TILES = 196;
 // ~4K image: sharp in 2D and within every GPU's texture limit for 3D.
 export const MAP_IMAGERY_TARGET_PX = 4096;
 
+/** The photo or map brought in under a site. */
+export type MapImagery = {
+  /** The image (a JPEG data URL), north up, exactly over the site, its credit in the corner. */
+  url: string;
+  partial: boolean;
+  /** What it is and how sharp ("NAIP aerial photo (~60 cm/pixel)"). */
+  sourceLabel: string;
+  /** The provider's credit. */
+  credit: string;
+  /** Which photo it is, with its date, season and pixel size (unset for the street map). */
+  photo?: PhotoChoice;
+  /** The photos the site could have had, best first (GlideLine's photo choices). */
+  choices?: PhotoChoice[];
+  /** The near-infrared band over the same ground (a grey JPEG data URL), where the photo has one. */
+  nir?: string | null;
+};
+
 // Downloads a north-up map image exactly covering widthFt x heightFt centered on the location.
+// The satellite photo is the best of the photos the site can have (photoChoices: the federal
+// aerial photo, a state's own, or Esri's), or the one asked for, trying the next when one can't
+// be had.
 export const fetchMapImagery = async (
   location: SiteLocation,
   widthFt: number,
   heightFt: number,
-  source: MapImagerySource
-): Promise<{ url: string; partial: boolean; sourceLabel: string }> => {
-  const config = MAP_IMAGERY_SOURCES[source];
+  source: MapImagerySource,
+  opts: { photo?: PhotoSourceId; choices?: PhotoChoice[]; nir?: boolean } = {}
+): Promise<MapImagery> => {
   const bounds = getGeoBounds(location, widthFt, heightFt);
-  const stateOrtho = source === "satellite" ? findStateOrtho(location.lat, location.lon) : undefined;
-  if (stateOrtho) {
-    const scale = Math.min(1, MAP_IMAGERY_TARGET_PX / (Math.max(widthFt, heightFt) / stateOrtho.feetPerPixel));
-    const widthPx = Math.max(1, Math.round((widthFt / stateOrtho.feetPerPixel) * scale));
-    const heightPx = Math.max(1, Math.round((heightFt / stateOrtho.feetPerPixel) * scale));
-    for (const service of stateOrtho.services) {
+  if (source === "streets") return { ...(await tiledImagery(location, bounds, widthFt, "streets")), credit: MAP_IMAGERY_SOURCES.streets.attribution };
+  const choices = opts.choices?.length ? opts.choices : await photoChoices(bounds, { timeoutMs: 15000 }).catch(() => [] as PhotoChoice[]);
+  const order = opts.photo ? [...choices.filter(c => c.id === opts.photo), ...choices.filter(c => c.id !== opts.photo)] : choices;
+  for (const c of order) {
+    if (c.id === "esri") break;
+    const svc = IMAGE_SERVICES.find(x => x.id === c.id);
+    if (!svc) continue;
+    const mpp = Math.max(c.metersPerPx, targetMetersPerPx(bounds, MAP_IMAGERY_TARGET_PX));
+    const widthPx = clamp(Math.round(widthFt / FEET_PER_METER / mpp), 1, MAP_IMAGERY_TARGET_PX);
+    const heightPx = clamp(Math.round(heightFt / FEET_PER_METER / mpp), 1, MAP_IMAGERY_TARGET_PX);
+    for (const service of svc.urls) {
       try {
-        const url = await fetchArcgisExportImage(service, bounds, widthPx, heightPx, stateOrtho.attribution);
-        return { url, partial: false, sourceLabel: stateOrtho.label };
+        const o = { maxPx: svc.maxPx, map: svc.map, wms: svc.wms };
+        const [url, nir] = await Promise.all([
+          fetchArcgisExportImage(service, bounds, widthPx, heightPx, c.credit, { ...o, bands: svc.rgbBands }),
+          opts.nir !== false && svc.nirBand ? fetchArcgisExportImage(service, bounds, widthPx, heightPx, null, { ...o, bands: svc.nirBand }).catch(() => null) : Promise.resolve(null)
+        ]);
+        return { url, partial: false, sourceLabel: `${c.label} (~${Math.round(mpp * 100)} cm/pixel)`, credit: c.credit, photo: c, choices, nir };
       } catch (err) {
-        console.info(`${stateOrtho.label} unavailable from ${service}`, err);
+        console.info(`${c.label} unavailable from ${service}`, err);
       }
     }
   }
+  // Esri's: its own choice (date and season from its record), or one made up when none was listed
+  const esri = choices.find(c => c.id === "esri");
+  return { ...(await tiledImagery(location, bounds, widthFt, "satellite")), credit: MAP_IMAGERY_SOURCES.satellite.attribution, photo: esri, choices };
+};
+
+/** A map image from map tiles: Esri's satellite tiles or OpenStreetMap's. */
+const tiledImagery = async (location: SiteLocation, bounds: GeoBounds, widthFt: number, source: MapImagerySource) => {
+  const config = MAP_IMAGERY_SOURCES[source];
   // Pick the zoom whose resolution gives roughly MAP_IMAGERY_TARGET_PX across the area.
   const metersPerPx = widthFt / FEET_PER_METER / MAP_IMAGERY_TARGET_PX;
   const cosLat = Math.cos((location.lat * Math.PI) / 180);

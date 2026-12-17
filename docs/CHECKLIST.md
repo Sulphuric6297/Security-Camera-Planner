@@ -39,6 +39,15 @@ here; when one is left out on purpose, say why here. Never drop an item silently
     The one kind kept, until the owner decides otherwise: credits that data licenses require
     (map, photo and model sources), and the public LiDAR survey list the app reads to find trees.)
 
+13. "you sure its all good? how about reports and other feauters. do research to make sure the app
+    is the best it can be"
+14. "if the names are data credits. use the sources. I mean personal (me) info and street names. I
+    don't care about other names of companies." (**replaces request 12's reading**: what stays out
+    of the repository is the owner's personal information and real street addresses. Company,
+    agency and data-source names are fine, and the sources they name may be used.)
+15. "so add those services that you left out" (the photo services and near-infrared left out under
+    request 12's stricter reading: section E)
+
 ## Done
 
 - [x] Tree models from GlideLine (ez-tree, species, New shape) — PR #1 (requests 1, 4)
@@ -112,12 +121,8 @@ Import and data:
 - [ ] Photo choices with their dates and seasons, and near-infrared for finding trees and water
       (`geo/photoSources.ts`); woods, water and tree heights from the photo where no survey flew
       (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`) — the photo's date and season
-      (from Esri's own record of it, on the card and the checklist) built, in PR #3. Left out: a
-      choice between photo services (they're state and federal agencies' own services, named in the
-      app; the owner's rule keeps real names out, and Esri's photo is sharp enough to place cameras by),
-      near-infrared (it needs those services), and woods, water and tree heights read off the photo
-      (OpenStreetMap's mapped woods and water, the USGS survey's heights and the photo's own tree
-      finder already bring these in for a home)
+      (from Esri's own record of it, on the card and the checklist) built, in PR #3. The rest was
+      left out under request 12's stricter reading, and is now section E (requests 14, 15)
 - [ ] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
       kept on re-import (`signOf`, `freshOnly`, `importHand.ts`) — hand edits kept on re-import built, in PR #3; a second review screen after fetching left out: each source has its switch before the import, buildings are reviewed on the map first, and everything that comes in can be undone or edited after (one step fewer)
 - [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
@@ -164,6 +169,24 @@ Out, by the guiding principle:
 - Rocks and boulders (`three/rocks.ts`): rarely in a camera's way at a home
 - Turned (not north-up) site frames (`geoRef.ts` reframe): little use for a lot
 - Denmark's maps (`denmark.ts`): needs a token; no gain for this app's users
+
+## E. Photo choices and what the photo shows (requests 14, 15)
+
+GlideLine's photo choices, left out before only because of request 12's stricter reading.
+
+- [ ] Photo choices with their dates and seasons: the federal aerial photo (NAIP), states' own photo
+      services, and Esri's, each with its date, season and detail; the best picked for you, the
+      rest a click away (`geo/photoSources.ts`) — built, in PR #3 ("Which photo" in the import's panel)
+- [ ] Near-infrared: where a photo service has it, trees and water told apart from lawns and
+      shadows on the photo — built, in PR #3 (downloaded with the photo where it has the band)
+- [ ] Woods, water and tree heights read off the photo where no survey flew
+      (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`) — built, in PR #3 (woods filled
+      with trees and ponds, where the map has none; the photo's trees' heights from their shadows)
+
+## F. The report and the rest, the best they can be (request 13)
+
+Research first (what installers and homeowners need from a plan), then the gaps it shows, each
+built and tested, or left out with its reason. See `docs/REDESIGN.md`, Round 6.
 
 ## D. Confirm all of it (request 11)
 

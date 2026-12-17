@@ -357,6 +357,42 @@ export async function withTilesOnly(page: Page) {
   });
 }
 
+/** An oval pond on the made-up federal aerial photo (its middle and half-widths, meters east and
+ * north of the site's middle). */
+export const NAIP_POND = { east: 40, north: 22, re: 11, rn: 8 } as const;
+
+/** The federal aerial photo service (NAIP) over the test site: taken in July 2024, 60 cm a pixel,
+ * with its near-infrared band. Its pictures are lawn with a pond (NAIP_POND): dark blue in color,
+ * and dark in the infrared, where the lawn is bright. Made up, the same anywhere. */
+export async function withNaip(page: Page) {
+  const naip = /imagery\.nationalmap\.gov\/arcgis\/rest\/services\/USGSNAIPPlus\/ImageServer/;
+  await page.route(new RegExp(naip.source + "\\/getSamples"), route =>
+    route.fulfill(json({ samples: [1, 2, 3, 4, 5].map(k => ({ rasterId: k, value: "90 120 70 200", attributes: { acquisition_date: Date.UTC(2024, 6, 10), resolution_value: 0.6, resolution_units: "Meters", Name: "m_test_20240710", Year: 2024 } })) }))
+  );
+  await page.route(new RegExp(naip.source + "\\/exportImage"), route => {
+    const q = new URL(route.request().url()).searchParams;
+    const [x0, y0, x1, y1] = q.get("bbox")!.split(",").map(Number);
+    const [w, h] = q.get("size")!.split(",").map(Number);
+    const nirBand = q.get("bandIds") === "3";
+    const R = 6378137, cosLat = Math.cos((SITE.lat * Math.PI) / 180);
+    const data = new Uint8Array(w * h * 4);
+    for (let py = 0; py < h; py++) {
+      const my = y1 - ((py + 0.5) / h) * (y1 - y0);
+      const lat = (Math.atan(Math.sinh(my / R)) * 180) / Math.PI;
+      for (let px = 0; px < w; px++) {
+        const lon = ((x0 + ((px + 0.5) / w) * (x1 - x0)) / R) * (180 / Math.PI);
+        const e = (lon - SITE.lon) * M_PER_DEG * cosLat, nn = (lat - SITE.lat) * M_PER_DEG;
+        const pond = ((e - NAIP_POND.east) / NAIP_POND.re) ** 2 + ((nn - NAIP_POND.north) / NAIP_POND.rn) ** 2 < 1;
+        const t = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453, n = (t - Math.floor(t) - 0.5) * 20;
+        const col = nirBand ? (pond ? [25, 25, 25] : [190 + n, 190 + n, 190 + n]) : pond ? [30, 55, 85] : [85 + n, 125 + n, 62 + n * 0.5];
+        const i = (py * w + px) * 4;
+        data[i] = col[0]; data[i + 1] = col[1]; data[i + 2] = col[2]; data[i + 3] = 255;
+      }
+    }
+    route.fulfill(png(encode({ width: w, height: h, data, channels: 4, depth: 8 })));
+  });
+}
+
 /** Serves the made-up neighborhood (OSM_SCENE) to the import's OpenStreetMap query. */
 export async function withOsm(page: Page) {
   await page.route(/overpass/, route => {
