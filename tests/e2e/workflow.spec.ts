@@ -122,6 +122,23 @@ test.describe("guided workflow and plan tools", () => {
     await expect.poll(async () => (await itemBox(page, first.id)).width).toBeGreaterThan(120);
   });
 
+  test("how the map looks is in one Map panel: sun and time, ground texture, roofs, elevation", async ({ page }) => {
+    await importSite(page);
+    await page.keyboard.press("Escape");
+    // (nothing of it scattered over the map)
+    await expect(page.getByLabel("Ground texture")).toHaveCount(0);
+    const map = page.getByRole("button", { name: "Map settings" });
+    await expect(map).toHaveText(/Map.*Afternoon/);
+    await map.click();
+    const panel = page.getByTestId("map-panel");
+    await expect(panel.getByTestId("sun-panel")).toBeVisible();
+    await expect(panel.getByLabel("Ground texture")).toBeChecked();
+    await expect(panel.getByLabel("Photo on roofs")).not.toBeChecked();
+    await expect(panel.getByRole("group", { name: "Elevation display" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  });
+
   test("keyboard shortcuts list opens with ? and from the menu", async ({ page }) => {
     await page.keyboard.press("?");
     const dlg = page.getByRole("dialog", { name: "Keyboard shortcuts" });

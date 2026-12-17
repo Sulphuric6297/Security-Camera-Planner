@@ -159,7 +159,9 @@ test.describe("ground texture in the map", () => {
     await page.evaluate(() => (window as any).__scpView.setGrass(2));
     await expect.poll(blades, { timeout: 30_000 }).toBeGreaterThan(1000);
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Map settings" }).click();
     await page.getByLabel("Ground texture").uncheck();
+    await page.getByRole("button", { name: "Map settings" }).click();
     await page.keyboard.press("Enter");
     await expect.poll(blades).toBe(0);
   });
@@ -184,6 +186,8 @@ test.describe("ground texture in the map", () => {
     expect(s.bumps).toBe(true);
     // The stub photo is a lawn with a few roofs on it
     expect(s.grassShare).toBeGreaterThan(0.6);
+    // (in the Map panel, with the rest of how the map looks)
+    await page.getByRole("button", { name: "Map settings" }).click();
     const toggle = page.getByLabel("Ground texture");
     await expect(toggle).toBeChecked();
     await toggle.uncheck();

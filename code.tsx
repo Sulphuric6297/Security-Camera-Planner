@@ -37,7 +37,8 @@ import {
   Sun,
   Route,
   Shuffle,
-  Fence as FenceIcon
+  Fence as FenceIcon,
+  Layers
 } from "lucide-react";
 import GridLayoutBase from "react-grid-layout";
 // react-grid-layout v2 ships newer props than the bundled v1 type definitions describe.
@@ -6151,23 +6152,30 @@ export default function SecurityPlanner() {
                     )}
                   </div>
                 )}
-                {(siteLocation || backgroundImg) && (
-                <div className="flex items-center gap-1.5">
-                {siteLocation && (
+                {(siteLocation || backgroundImg || hasTerrain) && (
                   <div className="relative pointer-events-auto">
                     <button
                       data-popover-toggle
                       onClick={() => setSunOpen(o => !o)}
                       aria-expanded={sunOpen}
-                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-zinc-800"
-                      title="Sun and shadows: pick the date and time"
+                      aria-label="Map settings"
+                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-zinc-800"
+                      title="How the map looks: sun and time of day, ground texture, roofs, elevation"
                     >
-                      <Sun className="w-3.5 h-3.5 text-amber-300" />
-                      {sunMode === "afternoon" ? "Afternoon" : sunMode === "now" ? "Now" : sunMoment.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                      {sunNow && sunNow.altitude <= 0 && <span className="text-slate-400">· night</span>}
+                      <Layers className="w-3.5 h-3.5 text-emerald-300" />
+                      Map
+                      {siteLocation && (
+                        <span className="flex items-center gap-1 text-slate-400 font-medium">
+                          <Sun className="w-3 h-3 text-amber-300" />
+                          {sunMode === "afternoon" ? "Afternoon" : sunMode === "now" ? "Now" : sunMoment.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                          {sunNow && sunNow.altitude <= 0 && <span>· night</span>}
+                        </span>
+                      )}
                     </button>
                     {sunOpen && (
-                      <div data-popover className="absolute bottom-full mb-2 left-0 w-72 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-3 space-y-2.5 z-50" data-testid="sun-panel">
+                      <div data-popover className="absolute bottom-full mb-2 left-0 w-80 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-3 space-y-3 z-50" data-testid="map-panel">
+                        {siteLocation && (
+                          <div className="space-y-2.5" data-testid="sun-panel">
                         <div className="flex items-center justify-between">
                           <div className="text-xs font-semibold text-slate-100">Sun and shadows</div>
                           <div className="flex gap-1">
@@ -6237,20 +6245,24 @@ export default function SecurityPlanner() {
                           {sunNow ? (sunNow.altitude > 0 ? `Sun ${Math.round(sunNow.altitude)}° up, from the ${["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(sunNow.azimuth / 45) % 8]}.` : "The sun is down: use Night in a camera view to see infrared.") : ""} Shadows fall as they really do at your address.
                         </p>
                       </div>
-                    )}
-                  </div>
-                )}
-                {backgroundImg && (
-                  <label className="flex items-center gap-1.5 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg px-2 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer hover:bg-zinc-800 pointer-events-auto" title="Grass, concrete, asphalt and gravel texture where the satellite photo shows them (shows up close)">
-                    <input type="checkbox" checked={groundDetail} onChange={e => setGroundDetail(e.target.checked)} className="accent-emerald-500" aria-label="Ground texture" />
-                    Ground texture
-                  </label>
-                )}
-                </div>
-                )}
-                {(hasTerrain || (backgroundImg && items.some(i => i.type === "building"))) && (
-                <div className="flex items-center gap-1 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg p-0.5 pointer-events-auto">
-                {hasTerrain && (
+                        )}
+                        {(backgroundImg || hasTerrain) && (
+                          <div className={`space-y-2 ${siteLocation ? "pt-3 border-t border-white/10" : ""}`}>
+                            {backgroundImg && (
+                              <label className="flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-200 cursor-pointer" title="Grass, concrete, asphalt and gravel where the satellite photo shows them, and grass blades up close">
+                                Ground texture
+                                <input type="checkbox" checked={groundDetail} onChange={e => setGroundDetail(e.target.checked)} className="accent-emerald-500" aria-label="Ground texture" />
+                              </label>
+                            )}
+                            {backgroundImg && items.some(i => i.type === "building") && (
+                              <label className="flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-200 cursor-pointer" title="Show the satellite photo on building roofs">
+                                Photo on roofs
+                                <input type="checkbox" checked={roofPhoto} onChange={e => setRoofPhoto(e.target.checked)} className="accent-emerald-500" aria-label="Photo on roofs" />
+                              </label>
+                            )}
+                            {hasTerrain && (
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-200">
+                                Elevation
                   <div className="flex items-center gap-0.5" role="group" aria-label="Elevation display" title="Elevation">
                     <Mountain className="w-3.5 h-3.5 text-slate-400 mx-1.5" />
                     {([
@@ -6268,15 +6280,13 @@ export default function SecurityPlanner() {
                       </button>
                     ))}
                   </div>
-                )}
-                {backgroundImg && items.some(i => i.type === "building") && (
-                  <label className={`flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer rounded-md hover:bg-white/10 ${hasTerrain ? "border-l border-white/10 rounded-l-none" : ""}`} title="Show the satellite photo on building roofs">
-                    <input type="checkbox" checked={roofPhoto} onChange={e => setRoofPhoto(e.target.checked)} className="accent-emerald-500" aria-label="Photo on roofs" />
-                    Photo on roofs
-                  </label>
-                )}
-
-                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
                 {hasTerrain && elevationOverlay !== "off" && (
                   <div className="rounded-xl bg-zinc-900/90 border border-white/10 shadow-lg px-3 py-2 text-[10px] text-slate-300 pointer-events-auto">

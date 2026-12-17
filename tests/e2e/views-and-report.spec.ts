@@ -64,7 +64,8 @@ test.describe("3D, camera views and report", () => {
     expect(before.every(r => !r.photo)).toBe(true);
     expect(before.some(r => r.kind === "hip" || r.kind === "gable")).toBe(true);
 
-    // The satellite photo on roofs is a choice
+    // The satellite photo on roofs is a choice (in the Map panel)
+    await page.getByRole("button", { name: "Map settings" }).click();
     await page.getByLabel("Photo on roofs").check();
     await expect.poll(async () => (await roofs()).every(r => r.photo)).toBe(true);
     await page.getByLabel("Photo on roofs").uncheck();

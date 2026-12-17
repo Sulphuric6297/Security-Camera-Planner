@@ -129,7 +129,7 @@ export function StepPanel(props: Props) {
               </button>
             )}
           </div>
-          {props.site && <p className="text-xs text-slate-500">Elevation lines and shading: bottom-left corner of the map.</p>}
+          {props.site && <p className="text-xs text-slate-500">Elevation lines and shading: the Map button at the bottom left of the map.</p>}
         </>
       )}
 

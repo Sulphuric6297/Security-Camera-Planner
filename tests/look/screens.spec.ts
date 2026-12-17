@@ -359,7 +359,7 @@ test("quick edit", async ({ page }) => {
   await page.waitForTimeout(200);
   await shot(page, "43-apply-closed");
   await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
-  await page.getByTitle("Sun and shadows: pick the date and time").click();
+  await page.getByRole("button", { name: "Map settings" }).click();
   await page.waitForTimeout(300);
   await shot(page, "44-sun");
 });
@@ -468,9 +468,9 @@ test("ground and sky", async ({ page }) => {
   await page.keyboard.press("Escape");
   // Early afternoon (the browser runs on UTC: 18:00 is about 1 pm at the site), so the ground,
   // sky and trees are seen in daylight
-  await page.getByTitle("Sun and shadows: pick the date and time").click();
+  await page.getByRole("button", { name: "Map settings" }).click();
   await page.getByLabel("Time of day").fill("1080");
-  await page.getByTitle("Sun and shadows: pick the date and time").click();
+  await page.getByRole("button", { name: "Map settings" }).click();
   const [house] = (await itemsOfType(page, "building")).filter((b: any) => b.mine);
   const box = await page.evaluate(id => (window as any).__scpView.screenBox(id), house.id);
   const plan = (await page.getByTestId("plan").boundingBox())!;

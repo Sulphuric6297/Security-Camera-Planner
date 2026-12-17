@@ -43,9 +43,9 @@ test.describe("looking through a camera", () => {
     // Midnight at a real place: the sun is down, no photographed sky
     await page.keyboard.press("Escape");
     await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
-    await page.getByTitle("Sun and shadows: pick the date and time").click();
+    await page.getByRole("button", { name: "Map settings" }).click();
     await page.getByLabel("Time of day").fill("360"); // 06:00 UTC: about midnight in Illinois
-    await page.getByTitle("Sun and shadows: pick the date and time").click();
+    await page.getByRole("button", { name: "Map settings" }).click();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("camera-look")).toBeVisible();
     const shown = () => page.evaluate(() => {
@@ -61,7 +61,7 @@ test.describe("looking through a camera", () => {
     await page.reload();
     await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
     await placeWithKey(page, "c", 0.5, 0.5);
-    const sunButton = page.getByTitle("Sun and shadows: pick the date and time");
+    const sunButton = page.getByRole("button", { name: "Map settings" });
     await expect(sunButton).toHaveText(/Afternoon/);
     await expect(sunButton).not.toHaveText(/night/);
     await page.keyboard.press("Enter");
