@@ -13,6 +13,7 @@ test.describe("terrain & elevation", () => {
   });
 
   test("sculpted terrain survives a reload (not overwritten by the downloaded elevation)", async ({ page }) => {
+    test.setTimeout(180_000); // an import and a reload, drawn in software on CI
     await importSite(page);
     const reliefBefore = await terrainRelief(page);
     // Sculpt a mound in the plan view
