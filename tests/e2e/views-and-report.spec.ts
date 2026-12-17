@@ -1,4 +1,16 @@
+import { test as pure, expect as pureExpect } from "@playwright/test";
+import { fadeStep } from "../../src/lib/fade";
 import { test, expect, drag, importSite, itemsOfType, placeWithKey } from "./fixtures";
+
+pure("a tree's fade follows the time that passed: one slow frame nearly finishes it, quick ones take about a quarter second", () => {
+  // (one frame of 1.5 s, as without a graphics card: from see-through back to solid)
+  pureExpect(fadeStep(0.15, 1, 1.5)).toBeGreaterThan(0.99);
+  // (60 frames a second: about a quarter second to get most of the way)
+  let v = 0.15;
+  for (let i = 0; i < 15; i++) v = fadeStep(v, 1, 1 / 60);
+  pureExpect(v).toBeGreaterThan(0.9);
+  pureExpect(fadeStep(0.15, 1, 1 / 60)).toBeLessThan(0.4);
+});
 
 test.describe("3D, camera views and report", () => {
   test("3D view and the camera preview render", async ({ page }) => {
@@ -55,16 +67,18 @@ test.describe("3D, camera views and report", () => {
       page.evaluate(() => {
         const out: { id: string; kind: string; photo: boolean }[] = [];
         (window as any).__scpThree().scene.traverse((o: any) => {
-          if (o.name === "building-roof") out.push({ id: o.userData.itemId, kind: o.userData.roofKind, photo: !!o.material.map });
+          if (o.name === "building-roof") out.push({ id: o.userData.itemId, kind: o.userData.roofKind, photo: !!o.userData.photo });
         });
         return out;
       });
-    await expect.poll(async () => (await roofs()).length).toBe(2);
+    // (the first 3D pictures of an imported site are built and drawn in software here: slow)
+    await expect.poll(async () => (await roofs()).length, { timeout: 30_000 }).toBe(2);
     const before = await roofs();
     expect(before.every(r => !r.photo)).toBe(true);
     expect(before.some(r => r.kind === "hip" || r.kind === "gable")).toBe(true);
 
-    // The satellite photo on roofs is a choice
+    // The satellite photo on roofs is a choice (in the Map panel)
+    await page.getByRole("button", { name: "Map settings" }).click();
     await page.getByLabel("Photo on roofs").check();
     await expect.poll(async () => (await roofs()).every(r => r.photo)).toBe(true);
     await page.getByLabel("Photo on roofs").uncheck();
@@ -106,6 +120,28 @@ test.describe("3D, camera views and report", () => {
       s.setField("items", s.items.map((i: any) => (i.id === id ? { ...i, y: i.y + 100 } : i)));
     }, door.id);
     await expect.poll(scene).toEqual({ walls: true, doors: 0 });
+  });
+
+  test("your house has photographed siding and roofing, picked in its panel, and real windows", async ({ page }) => {
+    await placeWithKey(page, "b", 0.5, 0.5);
+    const [house] = await itemsOfType(page, "building");
+    const look = () => page.evaluate(id => {
+      let walls = "", roof = "", windows = 0;
+      (window as any).__scpThree().scene.traverse((o: any) => {
+        if (o.userData.itemId !== id && o.parent?.userData.itemId !== id) return;
+        if (o.name === "building-walls") walls = String(o.material.map?.image?.src ?? "").split("/").pop() ?? "";
+        if (o.name === "building-roof") roof = String(o.material.map?.image?.src ?? "").split("/").pop() ?? "";
+        if (o.name === "building-opening") windows++;
+      });
+      return { walls, roof, windows };
+    }, house.id);
+    // Lap siding and shingles by default, and the automatic windows as real ones (a 50 x 36 ft house: 14)
+    await expect.poll(look, { timeout: 15_000 }).toEqual({ walls: "lap.jpg", roof: "shingles.jpg", windows: 14 });
+    await page.getByTestId("building-siding").getByRole("button", { name: "Brick" }).click();
+    await page.getByTestId("building-roofing").getByRole("button", { name: "Metal" }).click();
+    await expect.poll(look, { timeout: 15_000 }).toMatchObject({ walls: "brick.jpg", roof: "roofmetal.jpg" });
+    const [after] = await itemsOfType(page, "building");
+    expect([after.siding, after.roofing]).toEqual(["brick", "metal"]);
   });
 
   test("the camera view is a window you can move and resize; it starts centered", async ({ page }) => {
@@ -175,6 +211,45 @@ test.describe("3D, camera views and report", () => {
     // Selected: solid again, it's what you're working on
     await page.evaluate(() => (window as any).__scpSelect("t1"));
     await expect.poll(faded, { timeout: 5000 }).toBeGreaterThan(0.99);
+  });
+
+  test("trees are real grown models: picking a species or New shape grows another tree", async ({ page }) => {
+    await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "t1", type: "tree", x: 400, y: 300, rotation: 0, radius: 12, height: 32, color: "#4a7a3a", treeType: "deciduous" }]));
+    await page.keyboard.press("3");
+    // The tree's close-up leaves: ez-tree's photographed leaves, not the hand-built cards
+    const leaves = () => page.evaluate(() => {
+      let found: { mat: string; geo: string } | null = null;
+      (window as any).__scpThree().scene.traverse((o: any) => {
+        if (found || o.userData.itemId !== "t1" || !o.isMesh || !String(o.material?.name).startsWith("ez-leaves")) return;
+        found = { mat: o.material.name, geo: o.geometry.uuid };
+      });
+      return found as { mat: string; geo: string } | null;
+    });
+    await expect.poll(async () => (await leaves())?.mat ?? "").toMatch(/^ez-leaves/);
+    const first = (await leaves())!.geo;
+    await page.evaluate(() => (window as any).__scpSelect("t1"));
+    const species = page.getByTestId("tree-species");
+    // (an untouched tree is one of the usual oaks or ashes)
+    await expect(species.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect(species.locator('[aria-pressed="true"]')).toHaveText(/^(Oak|Ash)$/);
+    await species.getByRole("button", { name: "Maple" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.id === "t1").species)).toBe("maple");
+    await expect.poll(async () => (await leaves())?.geo).not.toBe(first);
+    const maple = (await leaves())!.geo;
+    await page.getByTestId("tree-new-shape").click();
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__scpProject().items.find((i: any) => i.id === "t1").seed)).toBe("number");
+    await expect.poll(async () => (await leaves())?.geo).not.toBe(maple);
+    // Looking through a camera, the trees are drawn together (instanced), the same trees
+    await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "t2", type: "tree", x: 430, y: 300, rotation: 0, radius: 10, height: 28, color: "#4a7a3a", treeType: "conifer" }, { id: "c1", type: "camera", x: 400, y: 380, rotation: -90, label: "Camera 1", description: "", fov: 90, hFov: 90, range: 200, color: "#3b82f6", pitch: -5, height: 8 }]));
+    await page.evaluate(() => (window as any).__scpSelect("c1"));
+    await page.keyboard.press("Enter");
+    // (t1 has its own seed now, so it stays itself; t2 is drawn with the batch)
+    await expect.poll(() => page.evaluate(() => (window as any).__scpView.batchedTrees())).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window as any).__scpSelect("t1"));
+    // A palm stays the hand-built palm, with no species to pick
+    await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => prev.map(i => (i.id === "t1" ? { ...i, treeType: "palm" } : i))));
+    await expect(page.getByTestId("tree-species")).toHaveCount(0);
   });
 
   test("Camera wall shows one tile per camera", async ({ page }) => {

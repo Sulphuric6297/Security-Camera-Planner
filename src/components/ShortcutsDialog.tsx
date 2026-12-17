@@ -33,6 +33,7 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
       ["N", "North up"],
       ["0 / F", "Fit the site / the selection"],
       ["Enter", "Look through the selected camera (Esc: back, ← →: other cameras, N: night, S: settings)"],
+      ["Ctrl+K or /", "Go to a camera, spot, building or step"],
       ["?", "This list"]
     ]
   },
@@ -103,6 +104,8 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <a href={c.url} target="_blank" rel="noreferrer" className="underline hover:text-slate-300">{c.title}</a> by {c.author} ({c.license})
             </span>
           ))}
+          {" · "}3D trees grown with{" "}
+          <a href="https://github.com/dgreenheck/ez-tree" target="_blank" rel="noreferrer" className="underline hover:text-slate-300">ez-tree</a> by Daniel Greenheck (MIT)
         </p>
       </div>
     </div>

@@ -12,6 +12,11 @@ test.describe("guided workflow and plan tools", () => {
     await expect(panel.getByRole("list", { name: "Buildings" }).getByRole("listitem")).toHaveCount(1);
     // Clicking a step does not drop the user into a tool
     await expect(page.getByText(/Click to place/)).toHaveCount(0);
+    // Everything that stands in a camera's way is offered here, fences and hedges too
+    await panel.getByRole("button", { name: /Fence or hedge/ }).click();
+    await expect(page.getByText(/Click to place a fence/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("button", { name: /Driveway, path or pool/ })).toBeVisible();
 
     await panel.getByRole("button", { name: /Next: Cameras/ }).click();
     await expect(panel).toHaveAttribute("data-step", "cameras");
@@ -56,7 +61,8 @@ test.describe("guided workflow and plan tools", () => {
     await expect(step(page, 0)).toHaveAttribute("data-done", "true");
     await expect(page.getByTestId("step-panel")).toContainText("Buildings");
     await summary.getByRole("button", { name: "View in 3D" }).click();
-    await expect.poll(() => page.evaluate(() => (window as any).__scpView.viewInfo().tiltDeg)).toBeGreaterThan(20);
+    // (the first 3D pictures of an imported site are built and drawn in software here: slow)
+    await expect.poll(() => page.evaluate(() => (window as any).__scpView.viewInfo().tiltDeg), { timeout: 30_000 }).toBeGreaterThan(20);
   });
 
   test("the selection action bar duplicates, rotates and deletes", async ({ page }) => {
@@ -72,6 +78,18 @@ test.describe("guided workflow and plan tools", () => {
     await bar.getByRole("button", { name: "Delete" }).click();
     expect(await itemsOfType(page, "building")).toHaveLength(1);
     await expect(bar).toHaveCount(0);
+  });
+
+  test("a house's wide selection bar stays clear of the panel on the right, its Delete in reach", async ({ page }) => {
+    // Near the right edge, where the panel opens over the map once it's selected
+    await placeWithKey(page, "b", 0.9, 0.5);
+    const bar = page.getByRole("toolbar", { name: "Selection actions" });
+    await expect(bar).toBeVisible();
+    const panel = (await page.getByLabel("Inspector").boundingBox())!;
+    const b = (await bar.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(panel.x);
+    await bar.getByRole("button", { name: "Delete" }).click({ timeout: 5000 });
+    expect(await itemsOfType(page, "building")).toHaveLength(0);
   });
 
   test("a menu on the house bar closes on Esc or a click elsewhere, keeping the house selected", async ({ page }) => {
@@ -115,6 +133,50 @@ test.describe("guided workflow and plan tools", () => {
     // The 58 ft house fills a good part of the view, not a speck
     const [first] = await itemsOfType(page, "building");
     await expect.poll(async () => (await itemBox(page, first.id)).width).toBeGreaterThan(120);
+  });
+
+  test("how the map looks is in one Map panel: sun and time, ground texture, roofs, elevation", async ({ page }) => {
+    await importSite(page);
+    await page.keyboard.press("Escape");
+    // (nothing of it scattered over the map)
+    await expect(page.getByLabel("Ground texture")).toHaveCount(0);
+    const map = page.getByRole("button", { name: "Map settings" });
+    await expect(map).toHaveText(/Map.*Afternoon/);
+    await map.click();
+    const panel = page.getByTestId("map-panel");
+    await expect(panel.getByTestId("sun-panel")).toBeVisible();
+    await expect(panel.getByLabel("Ground texture")).toBeChecked();
+    await expect(panel.getByLabel("Photo on roofs")).not.toBeChecked();
+    await expect(panel.getByRole("group", { name: "Elevation display" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  });
+
+  test("Go to (Ctrl+K, / or the menu) finds a camera or a building by name, and steps", async ({ page }) => {
+    await placeWithKey(page, "b", 0.3, 0.3);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "c", 0.7, 0.7);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const [cam] = await itemsOfType(page, "camera");
+    await page.keyboard.press("Control+k");
+    const box = page.getByRole("dialog", { name: "Go to" });
+    await box.getByLabel("Go to").fill("came");
+    await page.keyboard.press("Enter");
+    await expect(box).toHaveCount(0);
+    await expect(page.getByLabel("Inspector")).toContainText(cam.label);
+    // A step by name, from "/"
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("/");
+    await box.getByLabel("Go to").fill("review");
+    await box.getByRole("option").first().click();
+    await expect(page.getByTestId("step-panel")).toHaveAttribute("data-step", "review");
+    // From the menu too (no keyboard needed)
+    await page.getByTitle("More").click();
+    await page.getByRole("button", { name: "Go to… (Ctrl+K)" }).click();
+    await expect(box).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
   });
 
   test("keyboard shortcuts list opens with ? and from the menu", async ({ page }) => {

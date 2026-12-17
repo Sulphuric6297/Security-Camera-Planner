@@ -1,6 +1,6 @@
 // --- Types ---
 
-export type ToolMode = "select" | "add-camera" | "add-building" | "add-tree" | "add-parking" | "add-label" | "trace-building" | "add-target" | "measure" | "add-recorder" | "add-open-part" | "add-opening" | "add-wing" | "add-paving";
+export type ToolMode = "select" | "add-camera" | "add-building" | "add-tree" | "add-parking" | "add-label" | "trace-building" | "add-target" | "measure" | "add-recorder" | "add-open-part" | "add-opening" | "add-wing" | "add-paving" | "add-fence";
 export type InteractionType = "move" | "rotate" | "fov" | "range" | "resize-image" | "move-label" | "vertex" | null;
 export type BuildingLabelDefaults = {
   fontFamily: string;
@@ -149,6 +149,11 @@ export interface Opening {
 
 export interface BuildingItem extends BaseItem {
   type: "building";
+  /** What its walls are covered in (unset: lap siding), painted its color where siding is painted. */
+  siding?: SidingKind;
+  /** What its roof is covered in (unset: shingles), and the roof's own color (unset: the roofing's). */
+  roofing?: RoofingKind;
+  roofColor?: string;
   importSource?: "osm"; // Footprint imported from OpenStreetMap (replaced on re-import)
   /** One of the user's own buildings (cameras can be mounted on it). Unset: buildings the user drew are, imported ones aren't. */
   mine?: boolean;
@@ -191,7 +196,24 @@ export interface TreeItem extends BaseItem {
   width?: number;   // Canopy width multiplier (default 1)
   treeType?: 'deciduous' | 'conifer' | 'palm' | 'bush';  // Tree type
   color: string;
-  importSource?: "photo"; // Found on the imported aerial photo (replaced on re-import)
+  importSource?: "photo" | "lidar"; // Found on the imported aerial photo, or measured from the air (USGS LiDAR); replaced on re-import
+  /** Which of its kind's shapes it grows as (unset: picked from its id). */
+  variant?: number;
+  /** Its leaves' own color (unset: from `color`). */
+  leaf?: string;
+  /** Its species (three/ezShapes SPECIES ids: oak, maple, pine, spruce...); unset: its kind's usual. */
+  species?: string;
+  /** The seed it grows from: another seed, another tree of the same species. */
+  seed?: number;
+  /** Where its branches start, as a share of the trunk. */
+  crownBase?: number;
+  /** Degrees it leans, and toward which compass direction (degrees). */
+  lean?: number;
+  leanDir?: number;
+  /** Main limbs off the trunk; trunk thickness and leaves (1 = the species' usual). */
+  limbs?: number;
+  trunk?: number;
+  fullness?: number;
 }
 
 export interface ParkingItem extends BaseItem {
@@ -222,7 +244,14 @@ export interface ImageItem extends BaseItem {
 
 
 
-export type PavingKind = "driveway" | "walkway" | "patio";
+export type PavingKind = "driveway" | "walkway" | "patio" | "pool" | "fence";
+/** How a fence is built: posts and rails (see-through), solid boards (a privacy fence), chain link
+ * (see-through), a stone/block wall, or a hedge (a row of bushes, as thick as a wall to a camera). */
+export type FenceStyle = "rail" | "boards" | "chain" | "wall" | "hedge";
+/** A building's walls: the photographed siding they're covered in (three/buildingLook). */
+export type SidingKind = "lap" | "board" | "brick" | "stone" | "stucco" | "metal";
+/** A building's roof covering (three/buildingLook). */
+export type RoofingKind = "shingles" | "slate" | "clay" | "metal" | "shakes";
 export type PavingSurface = "asphalt" | "concrete" | "gravel" | "pavers";
 /** A driveway, walkway or patio: a paved shape lying on the ground (it follows the terrain). */
 export interface PavingItem extends BaseItem {
@@ -239,6 +268,10 @@ export interface PavingItem extends BaseItem {
    * free shape reshaped by its corners. */
   path?: { x: number; y: number }[];
   pathWidth?: number;
+  /** A fence (kind "fence"): how it's built, and how tall it is (ft). Solid ones (boards, a wall)
+   * block cameras' views below their top; rails and chain link don't. */
+  fenceStyle?: FenceStyle;
+  fenceHeight?: number;
 }
 
 /** A spot the user wants covered (a door, gate, driveway...) and how much detail they need there. */

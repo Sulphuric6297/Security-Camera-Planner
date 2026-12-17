@@ -359,7 +359,7 @@ test("quick edit", async ({ page }) => {
   await page.waitForTimeout(200);
   await shot(page, "43-apply-closed");
   await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
-  await page.getByTitle("Sun and shadows: pick the date and time").click();
+  await page.getByRole("button", { name: "Map settings" }).click();
   await page.waitForTimeout(300);
   await shot(page, "44-sun");
 });
@@ -461,4 +461,96 @@ test("vehicles", async ({ page }) => {
   await page.keyboard.press("2");
   await page.waitForTimeout(800);
   await shot(page, "62-vehicles-2d");
+});
+
+test("ground and sky", async ({ page }) => {
+  await importSite(page);
+  await page.keyboard.press("Escape");
+  // Early afternoon (the browser runs on UTC: 18:00 is about 1 pm at the site), so the ground,
+  // sky and trees are seen in daylight
+  await page.getByRole("button", { name: "Map settings" }).click();
+  await page.getByLabel("Time of day").fill("1080");
+  await page.getByRole("button", { name: "Map settings" }).click();
+  const [house] = (await itemsOfType(page, "building")).filter((b: any) => b.mine);
+  const box = await page.evaluate(id => (window as any).__scpView.screenBox(id), house.id);
+  const plan = (await page.getByTestId("plan").boundingBox())!;
+  await page.keyboard.press("c");
+  await page.mouse.click(box.x + plan.x + box.width / 2, box.y + plan.y + box.height + 3);
+  await page.keyboard.press("Escape");
+  const [cam] = await itemsOfType(page, "camera");
+  // In front of the camera: a concrete driveway, a gravel path and a few trees on the lawn
+  await page.evaluate(cam => {
+    const s = (window as any).__scpProject();
+    const upf = s.planGeoRef?.unitsPerFoot ?? 1;
+    const a = (cam.rotation * Math.PI) / 180, fx = Math.cos(a), fy = Math.sin(a);
+    const at = (fwd: number, side: number) => ({ x: cam.x + (fx * fwd - fy * side) * upf, y: cam.y + (fy * fwd + fx * side) * upf });
+    const pave = (id: string, surface: string, fwd: number, side: number, w: number, l: number) => {
+      const c = at(fwd, side);
+      return { id, type: "paving", kind: "driveway", surface, label: id, x: c.x, y: c.y, rotation: cam.rotation, width: l * upf, height: w * upf, points: [{ x: -l / 2 * upf, y: -w / 2 * upf }, { x: l / 2 * upf, y: -w / 2 * upf }, { x: l / 2 * upf, y: w / 2 * upf }, { x: -l / 2 * upf, y: w / 2 * upf }] };
+    };
+    const tree = (id: string, fwd: number, side: number, treeType: string, height: number) => ({ id, type: "tree", ...at(fwd, side), rotation: 0, radius: 9 * upf, height: height * upf, color: "#4a7a3a", treeType });
+    // (aimed nearly level, so the sky shows over the yard)
+    s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, pitch: -8 } : i)), pave("drive", "concrete", 30, -12, 12, 50), pave("path", "gravel", 22, 10, 4, 30), { ...pave("pool", "concrete", 34, 22, 14, 26), kind: "pool" }, tree("oak", 45, 18, "deciduous", 38), tree("pine", 60, -26, "conifer", 45), tree("bush", 14, 14, "bush", 6)]);
+  }, cam);
+  // (grass blades are off without a graphics card, as here: on for the picture)
+  await page.evaluate(() => (window as any).__scpView.setGrass(2));
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  await page.getByRole("button", { name: "Look through this camera" }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, "70-ground-sky-pov");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("3");
+  await page.waitForTimeout(800);
+  await shot(page, "71-ground-sky-3d");
+});
+
+test("house materials", async ({ page }) => {
+  // A house with its automatic windows, seen unselected in 3D and through a camera on a pole in the yard
+  await placeWithKey(page, "b", 0.5, 0.4);
+  await page.keyboard.press("Escape");
+  await placeWithKey(page, "c", 0.5, 0.85);
+  await page.keyboard.press("Escape");
+  const [b] = await itemsOfType(page, "building");
+  const [cam] = await itemsOfType(page, "camera");
+  await page.evaluate(([b, cam]) => {
+    const s = (window as any).__scpProject();
+    s.setField("items", (prev: any[]) => prev.map((i: any) => (i.id === cam.id ? { ...i, x: b.x - 10, y: b.y + b.height / 2 + 38, rotation: -80, pitch: -4, height: 6, mount: { type: "free", height: 6 } } : i)));
+  }, [b, cam] as const);
+  await page.evaluate(() => (window as any).__scpSelect(null));
+  await page.keyboard.press("3");
+  await page.waitForTimeout(600);
+  await page.evaluate(b => (window as any).__scpView.fitBounds({ minX: b.x - 40, maxX: b.x + 40, minY: b.y - 30, maxY: b.y + 45 }, { animate: false }), b);
+  await page.waitForTimeout(1500);
+  await shot(page, "72-house-3d");
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  await page.getByRole("button", { name: "Look through this camera" }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, "73-house-pov");
+});
+
+test("fences", async ({ page }) => {
+  // A privacy fence, a chain-link fence and a stone wall across a camera's view
+  await placeWithKey(page, "c", 0.5, 0.7);
+  await page.keyboard.press("Escape");
+  const [cam] = await itemsOfType(page, "camera");
+  await page.evaluate(cam => {
+    const s = (window as any).__scpProject();
+    const line = (id: string, style: string, h: number, dx: number, y0: number, y1: number) => ({ id, type: "paving", kind: "fence", surface: "concrete", label: "Fence", x: cam.x, y: cam.y, rotation: 0, fenceStyle: style, fenceHeight: h, path: [{ x: dx, y: y0 }, { x: dx + 6, y: (y0 + y1) / 2 }, { x: dx, y: y1 }], pathWidth: 0.5, width: 6, height: Math.abs(y1 - y0), points: [{ x: dx - 0.25, y: y0 }, { x: dx + 0.25, y: y0 }, { x: dx + 0.25, y: y1 }, { x: dx - 0.25, y: y1 }] });
+    s.setField("items", (prev: any[]) => [...prev.map((i: any) => (i.id === cam.id ? { ...i, rotation: -90, pitch: -6, height: 7, mount: { type: "free", height: 7 } } : i)),
+      { ...line("privacy", "boards", 6, 0, 0, 0), path: [{ x: -40, y: -30 }, { x: -8, y: -32 }], points: undefined, width: 32, height: 1 },
+      { ...line("chain", "chain", 5, 0, 0, 0), path: [{ x: 6, y: -22 }, { x: 40, y: -26 }], points: undefined, width: 34, height: 1 },
+      { ...line("wall", "wall", 3, 0, 0, 0), path: [{ x: -30, y: -14 }, { x: -12, y: -12 }], points: undefined, width: 18, height: 1 },
+      { ...line("hedge", "hedge", 5, 0, 0, 0), path: [{ x: 8, y: -12 }, { x: 26, y: -10 }], points: undefined, width: 18, height: 1 }]);
+  }, cam);
+  await page.evaluate(id => (window as any).__scpSelect(id), cam.id);
+  await page.getByRole("button", { name: "Look through this camera" }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, "74-fences-pov");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (window as any).__scpSelect(null));
+  await page.keyboard.press("3");
+  await page.waitForTimeout(600);
+  await page.evaluate(cam => (window as any).__scpView.fitBounds({ minX: cam.x - 50, maxX: cam.x + 50, minY: cam.y - 45, maxY: cam.y + 10 }, { animate: false }), cam);
+  await page.waitForTimeout(1200);
+  await shot(page, "75-fences-3d");
 });

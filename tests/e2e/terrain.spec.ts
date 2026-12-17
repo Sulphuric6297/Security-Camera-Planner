@@ -3,6 +3,8 @@ import { test, expect, importSite, itemsOfType, planPoint, terrainRelief, projec
 test.describe("terrain & elevation", () => {
   test("contours are off by default and can be toggled", async ({ page }) => {
     await importSite(page);
+    // (in the Map panel, with the rest of how the map looks)
+    await page.getByRole("button", { name: "Map settings" }).click();
     const group = page.getByRole("group", { name: "Elevation display" });
     await expect(group.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true");
     await group.getByRole("button", { name: "Contours" }).click();
@@ -49,7 +51,7 @@ test.describe("terrain & elevation", () => {
   });
 
   test("the Woods brush plants spaced-out trees off the buildings; Shift clears them; Undo", async ({ page }) => {
-    test.setTimeout(180_000); // every brush step redraws the 3D view (slow without a GPU)
+    test.setTimeout(300_000); // every brush step redraws the 3D view with all its real trees (slow without a GPU)
     await importSite(page);
     const before = (await itemsOfType(page, "tree")).length;
     await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: "Terrain" }).click();

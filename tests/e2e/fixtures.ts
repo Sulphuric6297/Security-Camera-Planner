@@ -1,5 +1,6 @@
 import { test as base, expect, Page } from "@playwright/test";
 import { encode } from "fast-png";
+import { readFileSync } from "fs";
 
 // ---------------------------------------------------------------------------------------------
 // Offline stubs for every external service the app uses, so tests are fast and deterministic.
@@ -129,6 +130,8 @@ export async function stubNetwork(page: Page) {
     route.fulfill(png(cached(`i${z}/${x}/${y}`, () => imageryTile(z, x, y))));
   });
   await page.route(/\/tilemap\//, route => route.fulfill(json({ adjusted: false, data: [0] })));
+  // No LiDAR survey over the test site unless a test asks for one (withLidar).
+  await page.route(/lidar-index\.json$/, route => route.fulfill(json({ base: "", surveys: [] })));
   // Statewide ortho + USGS: simulate "unavailable" so the fallbacks are exercised.
   await page.route(/nconemap\.gov|gis\.nc\.gov|elevation\.nationalmap\.gov/, route => route.abort());
 
@@ -266,6 +269,24 @@ export async function placeWithKey(page: Page, key: string, fx: number, fy: numb
 }
 
 /** Runs the whole Import Site flow against the stubs; returns the success message. */
+/** A LiDAR survey over the test site: a made-up one (tests/fixtures/lidar, see make.py: gently
+ * sloping ground and a few trees of known height and crown), listed in the app's index of surveys
+ * and served from where USGS keeps them on AWS. */
+export const LIDAR_SURVEY = "IL_TestCounty_2021";
+export async function withLidar(page: Page) {
+  const dir = new URL("../fixtures/lidar/", import.meta.url);
+  const file = (name: string) => readFileSync(new URL(name, dir));
+  await page.route(/lidar-index\.json$/, route =>
+    route.fulfill(json({ base: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/", surveys: [[LIDAR_SURVEY, SITE.lon - 0.05, SITE.lat - 0.05, SITE.lon + 0.05, SITE.lat + 0.05, 2021, 1]] }))
+  );
+  await page.route(/s3-us-west-2\.amazonaws\.com\/usgs-lidar-public\/[^/]+\/(.+)$/, route => {
+    const rest = route.request().url().match(/usgs-lidar-public\/[^/]+\/(.+)$/)![1];
+    if (rest === "ept.json" || rest === "ept-hierarchy/0-0-0-0.json") return route.fulfill({ status: 200, headers: { "content-type": "application/json", ...cors }, body: file(rest) });
+    if (rest === "ept-data/0-0-0-0.laz") return route.fulfill({ status: 200, headers: { "content-type": "application/octet-stream", ...cors }, body: file(rest) });
+    return route.fulfill({ status: 404, headers: cors, body: "" });
+  });
+}
+
 export async function importSite(page: Page) {
   await page.locator('nav[aria-label="Steps"] button').first().click();
   const search = page.getByLabel("Search address");

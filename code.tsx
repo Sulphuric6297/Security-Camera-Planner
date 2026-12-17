@@ -35,7 +35,10 @@ import {
   ChevronDown,
   Target,
   Sun,
-  Route
+  Route,
+  Shuffle,
+  Fence as FenceIcon,
+  Layers
 } from "lucide-react";
 import GridLayoutBase from "react-grid-layout";
 // react-grid-layout v2 ships newer props than the bundled v1 type definitions describe.
@@ -46,7 +49,9 @@ import { NVRCard } from "./src/components/NVRCard";
 import { useProjectField, projectRef } from "./src/state/project";
 import { SitePickerMap } from "./src/components/SitePickerMap";
 import { CameraSetupPanel } from "./src/components/CameraSetupPanel";
-import { AppHeader, WorkflowStepId } from "./src/components/AppHeader";
+import { AppHeader, STEPS, WorkflowStepId } from "./src/components/AppHeader";
+import { SheetHandle } from "./src/components/SheetHandle";
+import { GoTo } from "./src/components/GoTo";
 import { StepPanel } from "./src/components/StepPanel";
 import { ToolPanel, type ToolDefaults } from "./src/components/ToolPanel";
 import { ShortcutsDialog } from "./src/components/ShortcutsDialog";
@@ -64,11 +69,12 @@ import { CAMERA_WALL_SNAP_FT, COLORS, DEFAULT_BUILDING, DEFAULT_BUILDING_LABEL, 
 import { DEFAULT_RESOLUTION_WIDTH, LENS_PRESETS, RESOLUTION_PRESETS, DORI_LEVELS, doriLevelAt, getCameraAspectValue, getCameraHFov, getCameraResolution, getDoriDistances, getGroundCoverage, hFovForDensity, suggestPitchForDistance, vFovFromH } from "./src/lib/camera";
 import { BuildingCandidate, OsmBuilding, findBuildingCandidates } from "./src/lib/geo/buildings";
 import { shiftGeoPoints } from "./src/lib/geo/align";
-import { PAVING_KINDS, PAVING_SURFACES, TARGET_KINDS, VEHICLE_SIZES, createItem, isOwnBuilding, nextCameraIndex, migrateItems, scaledVehicle, vehicleDimensions, type NewItemKind, type VehicleType } from "./src/lib/items";
+import { FENCE_STYLES, PAVING_KINDS, PAVING_SURFACES, TARGET_KINDS, VEHICLE_SIZES, createItem, isOwnBuilding, nextCameraIndex, migrateItems, scaledVehicle, vehicleDimensions, type NewItemKind, type VehicleType } from "./src/lib/items";
 import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
-import { detectSiteObjects } from "./src/lib/geo/detectSite";
+import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
+import { fetchLidar, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
 import { PlaceSuggestion, fetchPlaceSuggestions, resolveSiteLocation } from "./src/lib/geo/geocode";
@@ -77,7 +83,8 @@ import { MAP_IMAGERY_SOURCES, MapImagerySource, fetchMapImagery } from "./src/li
 import { OPEN_PART_DEFAULTS, hasRailing, insetParts, nearestEdge, nearestSide, openPartsOf, partAlongEdge, partEntries, partRoof, partSides, partToEdge } from "./src/lib/openParts";
 import { spotsFromBuildings, protectFrom, type ProtectFrom } from "./src/lib/protectSpots";
 import { findModel, loadCatalog } from "./src/lib/cameraCatalog";
-import { sunPosition } from "./src/lib/sun";
+import { afternoonAt, sunPosition } from "./src/lib/sun";
+import { mountAdvice, type MountAdvice } from "./src/lib/mountAdvice";
 import { FLOOR_PRESETS, OPENING_DEFAULTS, STORY_PRESETS, autoOpenings, floorOf, isDoor, openingAt, openingPlace, openingPoint, pastedOpening, placeOpening, storiesOf, storyPresetOf, wallForStories, wallPieces, withFloorHeight } from "./src/lib/openings";
 import { doorsOnWalls } from "./src/three/buildings";
 import { buildingRoofKind, gableWallsOf, toggleGableWall } from "./src/three/buildingMesh";
@@ -89,6 +96,22 @@ import { SiteViewport } from "./src/viewport/SiteViewport";
 import type { SiteView } from "./src/viewport/SiteView";
 import type { ContextInfo, ViewCallbacks, ViewDoc, ViewTool } from "./src/viewport/types";
 import { planSvg } from "./src/lib/planSvg";
+import { useNarrow } from "./src/components/useNarrow";
+import { fenceBlocker } from "./src/lib/fenceLine";
+import { SPECIES, specOf, speciesOfPreset } from "./src/three/ezShapes";
+import { ROOFING_SCAN, SIDING_SCAN, scanUrl } from "./src/three/buildingLook";
+import type { FenceStyle, RoofingKind, SidingKind } from "./src/types";
+
+/** What a building's walls and roof can be covered in (photographed, three/buildingLook). */
+const SIDING_CHOICES: { id: SidingKind; label: string }[] = [
+  { id: "lap", label: "Lap siding" }, { id: "board", label: "Board" }, { id: "brick", label: "Brick" },
+  { id: "stone", label: "Stone" }, { id: "stucco", label: "Stucco" }, { id: "metal", label: "Metal" }
+];
+const ROOFING_CHOICES: { id: RoofingKind; label: string }[] = [
+  { id: "shingles", label: "Shingles" }, { id: "slate", label: "Slate" }, { id: "clay", label: "Clay tile" },
+  { id: "metal", label: "Metal" }, { id: "shakes", label: "Wood shakes" }
+];
+import { variantOf } from "./src/three/treeKit";
 import { buildingWallSegments, buildingWorldPoints, cameraPlanPosition, cameraUnderRoof, heightAt, mountCandidates, nearestWall, roofObstacles, buildingLocalPoints, toBuildingLocal } from "./src/lib/planGeom";
 import { cableRuns, cableSummary } from "./src/lib/cabling";
 import { BaseItem, BuildingItem, CameraItem, CanvasItem, DemAlignTool, DemData, HistoryState, ImageItem, LabelItem, Opening, OpeningKind, OpenPart, OpenPartKind, ParkingItem, PavingItem, PavingKind, PavingSurface, TargetItem, TerrainTool, ToolMode, TreeItem, ViewMode } from "./src/types";
@@ -197,6 +220,19 @@ export default function SecurityPlanner() {
   }, [groundDetail]);
   // Layout: the workflow sidebar on the left can be hidden for more map.
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [goToOpen, setGoToOpen] = useState(false);
+  // On a phone: the map is the screen, the step panel and the selection's panel a bottom sheet over
+  // it at one of three heights (docs/REDESIGN.md, round 2)
+  const narrow = useNarrow();
+  // (small at first, so the map and its start card show; half once there's something to work on)
+  const [sheet, setSheet] = useState<"peek" | "half" | "full">("peek");
+  const [winH, setWinH] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 800));
+  useEffect(() => {
+    const on = () => setWinH(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const sheetPx = sheet === "peek" ? 132 : sheet === "half" ? Math.round(winH * 0.46) : winH - 56 - 8;
   // What the placing tools create (chosen in the tool panel before clicking).
   // Which kind of open part (porch, carport, patio) the add-open-part tool adds
   const [openPartKind, setOpenPartKind] = useState<OpenPartKind>("porch");
@@ -236,15 +272,19 @@ export default function SecurityPlanner() {
 
   // The latest camera list from the site (models added since this version was built)
   useEffect(() => { void loadCatalog(); }, []);
-  // The sun: for a chosen moment (ms) or now (null), at the site, for real shadows
-  const [sunTime, setSunTime] = useState<number | null>(null);
+  // The sun at the site, for real light and shadows: a clear afternoon today unless a time is
+  // picked (a plan made in the evening still shows the place by day; night is its own check),
+  // or the real time now. `sunTime`: the moment picked (ms), when sunMode is "set".
+  const [sunMode, setSunMode] = useState<"afternoon" | "now" | "set">("afternoon");
+  const [sunTime, setSunTimeRaw] = useState<number | null>(null);
+  const setSunTime = (t: number | null) => { setSunTimeRaw(t); setSunMode(t === null ? "now" : "set"); };
   const [sunOpen, setSunOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
-    if (sunTime !== null) return;
+    if (sunMode !== "now") return;
     const t = window.setInterval(() => setNowTick(Date.now()), 60000);
     return () => window.clearInterval(t);
-  }, [sunTime]);
+  }, [sunMode]);
   // The right-click menu: where it opened and what it is for
   const [ctxMenu, setCtxMenu] = useState<ContextInfo | null>(null);
   // A building's windows and doors as an editable list: the automatic ones (and a door at each
@@ -1094,6 +1134,10 @@ export default function SecurityPlanner() {
       }
     }
     setSiteLocation(location);
+    // Trees measured from the air (USGS LiDAR) come down meanwhile; the ground and the buildings
+    // they need are handed over once the import has them (nothing, should it stop short).
+    let giveDem: (dem: { values: Float32Array; samplesX: number; samplesY: number } | null) => void = () => {};
+    let giveOutlines: (outlines: { x: number; y: number }[][]) => void = () => {};
     try {
       if (imagery === "keep") {
         // Your own map: rescale the whole plan so 1 unit = 1 ft, like an imported site, so camera
@@ -1140,6 +1184,22 @@ export default function SecurityPlanner() {
       const unitsPerFoot = area.width / realWidthFt;
       const geoBounds = getGeoBounds(location, realWidthFt, realHeightFt);
       setPlanGeoRef({ bounds: geoBounds, area, unitsPerFoot });
+      // (a site no survey covers, or one that can't be read: the photo's trees, as before)
+      let lidarShown = false;
+      const lidarStatus = (f: number) => setElevationStatus({ state: "loading", message: `Measuring trees from the air (USGS LiDAR)… ${Math.round(f * 100)}%` });
+      let lidarFraction = 0;
+      const lidarJob: Promise<LidarSite | null> = (() => {
+        if (!importTreesCars) return Promise.resolve(null);
+        const stop = new AbortController();
+        const timer = window.setTimeout(() => stop.abort(), 120_000);
+        return fetchLidar({ ...geoBounds, width: realWidthFt, height: realHeightFt }, f => { lidarFraction = f; if (lidarShown) lidarStatus(f); }, {
+          signal: stop.signal,
+          dem: new Promise(r => { giveDem = r; }),
+          outlines: new Promise(r => { giveOutlines = r; })
+        })
+          .catch(err => { console.warn("Couldn't read the LiDAR survey", err); return null; })
+          .finally(() => window.clearTimeout(timer));
+      })();
       // Buildings the user reviewed on the picker map (if the lookup is still running, wait for it).
       const buildingsJob: Promise<OsmBuilding[] | null> = !importBuildings
         ? Promise.resolve([])
@@ -1153,6 +1213,8 @@ export default function SecurityPlanner() {
       const samplesX = clamp(Math.round(area.width / spacing) + 1, 2, 800);
       const samplesY = clamp(Math.round(area.height / spacing) + 1, 2, 800);
       const result = await fetchBestElevationGrid(location, realWidthFt, realHeightFt, samplesX, samplesY);
+      // (the survey's ground checked against USGS's own, where the import has it)
+      giveDem(result.source.startsWith("USGS") ? { values: result.values, samplesX, samplesY } : null);
 
       const dem: DemData = {
         name: `${result.source} · ${location.label}`,
@@ -1257,33 +1319,48 @@ export default function SecurityPlanner() {
         }
       }
 
-      // Trees (and, if turned on, parked cars) found on the photo, replacing ones found by an earlier import.
+      // Trees measured from the air where a survey covers the site, and (with parked cars, if turned
+      // on) found on the photo elsewhere, replacing ones an earlier import placed.
       let objectsText = "";
+      const buildingsNow = currentItemsRef.current.filter(i => i.type === "building") as BuildingItem[];
+      giveOutlines(buildingsNow.map(b => buildingWorldPoints(b).map(p => ({ x: (p.x - area.x) / unitsPerFoot, y: (p.y - area.y) / unitsPerFoot }))));
+      lidarShown = true;
+      if (importTreesCars) lidarStatus(lidarFraction);
+      const lidar = await lidarJob;
+      lidarShown = false;
+      const measuredTrees = lidar ? lidarTreeItems(lidar.trees, area, unitsPerFoot) : [];
+      let found: { trees: TreeItem[]; vehicles: ParkingItem[] } | null = null;
       if ((importTreesCars || importCars) && imagery === "satellite" && importedImage) {
         setElevationStatus({ state: "loading", message: importCars ? "Finding trees and parked cars on the photo…" : "Finding trees on the photo…" });
-        const buildingsNow = currentItemsRef.current.filter(i => i.type === "building") as BuildingItem[];
-        const found = await detectSiteObjects(importedImage, { x: 0, y: 0, width: canvas.width, height: canvas.height }, unitsPerFoot, buildingsNow, importCars).catch(err => {
+        found = await detectSiteObjects(importedImage, { x: 0, y: 0, width: canvas.width, height: canvas.height }, unitsPerFoot, buildingsNow, importCars).catch(err => {
           console.warn("Tree/car detection failed", err);
           return null;
         });
         if (found) {
-          if (!importTreesCars) found.trees = [];
-          setItems(prev => [...prev.filter(i => !((i.type === "tree" || i.type === "parking") && (i as TreeItem | ParkingItem).importSource === "photo")), ...found.trees, ...found.vehicles]);
-          // Part of the import: Undo after this must not take the found trees away.
-          setTimeout(() => saveHistory(), 30);
-          const parts = [
-            found.trees.length ? `${found.trees.length} tree${found.trees.length === 1 ? "" : "s"}` : "",
-            found.vehicles.length ? `${found.vehicles.length} parked car${found.vehicles.length === 1 ? "" : "s"}` : ""
-          ].filter(Boolean);
-          if (parts.length) objectsText = ` Placed ${parts.join(" and ")} found on the photo; remove any that are wrong.`;
+          // (the photo's trees only where no survey measured them)
+          found.trees = !importTreesCars ? [] : lidar ? found.trees.filter(t => !lidar.covers((t.x - area.x) / unitsPerFoot, (t.y - area.y) / unitsPerFoot)) : found.trees;
         }
+      }
+      if (lidar || found) {
+        const replaced = (i: CanvasItem) =>
+          (i.type === "tree" && !!(i as TreeItem).importSource) || (i.type === "parking" && !!found && (i as ParkingItem).importSource === "photo");
+        setItems(prev => [...prev.filter(i => !replaced(i)), ...measuredTrees, ...(found?.trees ?? []), ...(found?.vehicles ?? [])]);
+        // Part of the import: Undo after this must not take the found trees away.
+        setTimeout(() => saveHistory(), 30);
+        const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
+        const photoParts = found ? [found.trees.length ? n(found.trees.length, "tree") : "", found.vehicles.length ? n(found.vehicles.length, "parked car") : ""].filter(Boolean) : [];
+        const parts = [
+          measuredTrees.length ? `${n(measuredTrees.length, "tree")} measured from the air (${lidar!.source})` : "",
+          photoParts.length ? `${photoParts.join(" and ")} found on the photo` : ""
+        ].filter(Boolean);
+        if (parts.length) objectsText = ` Placed ${parts.join(" and ")}${photoParts.length ? "; remove any that are wrong" : ""}.`;
       }
 
       const reliefFt = (result.max - result.min) * FEET_PER_METER;
       const reliefText = reliefFt < 1
         ? "Nearly flat (under 1 ft of change)."
         : `${Math.round(reliefFt)} ft of elevation change${exaggeration !== 1 ? ` (shown ${exaggeration}× taller)` : ""}.`;
-      const details = `${reliefText}${imagerySource ? ` Imagery: ${imagerySource}.` : ""} Elevation: ${result.source}.${partialImagery ? " Some map tiles were unavailable." : ""}`;
+      const details = `${reliefText}${imagerySource ? ` Imagery: ${imagerySource}.` : ""} Elevation: ${result.source}.${lidar ? ` Trees: measured from the air (${lidar.source}).` : ""}${partialImagery ? " Some map tiles were unavailable." : ""}`;
       const summary = `Site imported.${buildingText}${objectsText}`;
       setElevationStatus({ state: "done", message: `${summary} ${details}` });
       setSiteDetails(details);
@@ -1293,6 +1370,8 @@ export default function SecurityPlanner() {
       showExportNotice(summary, "success", { label: "View in 3D", run: () => setViewMode("iso3d") }, 15000);
       window.setTimeout(() => saveHistory(undefined, terrainHeightsRef.current), 400);
     } catch (err) {
+      giveDem(null);
+      giveOutlines([]);
       console.error("Failed to import site", err);
       setElevationStatus({ state: "error", message: err instanceof Error ? err.message : "Couldn't import the site." });
     }
@@ -1603,7 +1682,7 @@ export default function SecurityPlanner() {
   // Places a new item for the active tool at a plan position (shared by the 2D plan and 3D view).
   // Sizes come from src/lib/items.ts in real feet, so objects are in proportion on any map.
   const placeNewItemAt = (type: ToolMode, x: number, y: number) => {
-    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[type];
+    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving", "add-fence": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[type];
     if (!kind) return null;
     // One recorder per plan: placing it again moves it.
     const existingRecorder = kind === "recorder" ? itemsRef.current.find(i => i.type === "recorder") : undefined;
@@ -1621,7 +1700,7 @@ export default function SecurityPlanner() {
       treeType: toolDefaults.treeType,
       vehicleType: toolDefaults.vehicleType,
       targetKind: toolDefaults.targetKind,
-      pavingKind: toolDefaults.pavingKind
+      pavingKind: type === "add-fence" ? "fence" : toolDefaults.pavingKind
     });
 
     if (newItem.type === "camera" && lastCameraSettingsRef.current) {
@@ -3063,10 +3142,16 @@ export default function SecurityPlanner() {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const mod = event.ctrlKey || event.metaKey; // Cmd on Mac
+      // Go to: a camera, a spot, a building or a step by name
+      if ((mod && event.key.toLowerCase() === "k") || (!mod && event.key === "/")) {
+        event.preventDefault();
+        setGoToOpen(true);
+        return;
+      }
 
       // Single-key tools (shown in the toolbar tooltips)
       if (!mod && !event.altKey) {
-        const toolKeys: Record<string, ToolMode> = { v: "select", c: "add-camera", b: "add-building", r: "trace-building", t: "add-tree", p: "add-parking", w: "add-paving", l: "add-label", m: "add-target", d: "measure" };
+        const toolKeys: Record<string, ToolMode> = { v: "select", c: "add-camera", b: "add-building", r: "trace-building", t: "add-tree", p: "add-parking", w: "add-paving", e: "add-fence", l: "add-label", m: "add-target", d: "measure" };
         const tool = toolKeys[event.key.toLowerCase()];
         if (tool) {
           event.preventDefault();
@@ -3370,13 +3455,14 @@ export default function SecurityPlanner() {
       { mode: "add-tree", icon: Trees, label: "Add tree", key: "T" },
       { mode: "add-parking", icon: Car, label: "Add vehicle", key: "P" },
       { mode: "add-paving", icon: Route, label: "Add a driveway, walkway or patio", key: "W" },
+      { mode: "add-fence", icon: FenceIcon, label: "Add a fence or wall", key: "E" },
       { mode: "add-label", icon: Type, label: "Add text", key: "L" },
       { mode: "measure", icon: Ruler, label: "Measure a distance", key: "D" }
     ];
     const btn = (on: boolean) =>
       `relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${on ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30" : "text-slate-300 hover:text-white hover:bg-white/10"}`;
     return (
-      <div role="toolbar" aria-label="Tools" className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-2xl border border-white/10 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur">
+      <div role="toolbar" aria-label="Tools" className="absolute left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-2xl border border-white/10 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur max-w-[calc(100%-16px)] overflow-x-auto" style={{ bottom: narrow ? sheetPx + 8 : 16 }}>
         {tools.map(t => (
           <button
             key={t.mode}
@@ -3457,6 +3543,10 @@ export default function SecurityPlanner() {
         const t = item as TreeItem;
         const h = (t.height ?? 30) / upf;
         obstacles.push({ kind: "tree", id: t.id, x: t.x, y: t.y, radius: t.radius * (t.width ?? 1), bottomFt: h * 0.3, topFt: h });
+      } else if (item.type === "paving" && (item as PavingItem).kind === "fence") {
+        // A privacy fence or a wall blocks below its top; rails and chain link don't
+        const f = fenceBlocker(item as PavingItem);
+        if (f) obstacles.push(f);
       }
     });
     return { cameras, obstacles, upf };
@@ -3600,7 +3690,7 @@ export default function SecurityPlanner() {
   // What a camera gets: its setup, and how well it sees each spot it is the best camera for.
   const cameraDetails = (cam: CameraItem | null) => {
     if (!cam) return [];
-    const lines: { text: string; tone?: "good" | "warn" | "bad" }[] = [];
+    const lines: { text: string; tone?: "good" | "warn" | "bad"; fix?: MountAdvice["fix"] }[] = [];
     const heightFt = Math.round(cam.mount?.height ?? cam.height ?? DEFAULT_CAMERA_HEIGHT_FT);
     const res = RESOLUTION_PRESETS.find(r => r.width === (cam.resolutionWidth ?? DEFAULT_RESOLUTION_WIDTH))?.label ?? `${cam.resolutionWidth}px`;
     lines.push({ text: `${Math.round(getCameraHFov(cam))}° wide · ${res} · ${heightFt} ft up · tilted ${Math.abs(Math.round(cam.pitch ?? DEFAULT_CAMERA_PITCH))}° down` });
@@ -3615,11 +3705,19 @@ export default function SecurityPlanner() {
       });
     });
     if (!mine.length && targetItems.length) lines.push({ text: "Not the best camera for any marked spot", tone: "warn" });
+    // How it's mounted: too high or steep for faces, a doorbell off its height, facing a low sun
+    const upf = planGeoRef?.unitsPerFoot ?? 1;
+    lines.push(...mountAdvice({
+      heightFt: cam.mount?.height ?? cam.height ?? DEFAULT_CAMERA_HEIGHT_FT,
+      pitch: cam.pitch ?? DEFAULT_CAMERA_PITCH,
+      hFov: getCameraHFov(cam),
+      rotation: cam.rotation,
+      mountPreset: cam.mountPreset,
+      faceSpots: mine.filter(t => (t.goal ?? "recognize") === "identify").map(t => ({ label: t.label, distanceFt: Math.hypot(t.x - cam.x, t.y - cam.y) / upf })),
+      sun: sunNow
+    }));
     return lines;
   };
-  const povDetails = povCamera && povNight
-    ? [{ text: `Night: infrared lights about ${Math.round(povCamera.irRangeFt ?? DEFAULT_IR_RANGE_FT)} ft (black and white)` }, ...cameraDetails(povCamera)]
-    : cameraDetails(povCamera);
 
   const blindSpots = useMemo(() => {
     if (!showBlindSpots || viewMode === "nvr") return null;
@@ -3689,12 +3787,17 @@ export default function SecurityPlanner() {
   };
 
   // --- What the map view shows, and what it reports back ---
-  const sunMoment = new Date(sunTime ?? nowTick);
+  const sunAt = sunMode === "set" && sunTime !== null ? sunTime : sunMode === "now" ? nowTick : afternoonAt(nowTick, siteLocation?.lon ?? 0);
+  const sunMoment = new Date(sunAt);
   const sunNow = useMemo(
-    () => (siteLocation ? sunPosition(new Date(sunTime ?? nowTick), siteLocation.lat, siteLocation.lon) : null),
+    () => (siteLocation ? sunPosition(new Date(sunAt), siteLocation.lat, siteLocation.lon) : null),
     // Recomputed each minute for "now", and whenever the chosen time changes
-    [siteLocation, sunTime, nowTick]
+    [siteLocation, sunAt]
   );
+  // (the camera view's verdict, which reads the sun)
+  const povDetails = povCamera && povNight
+    ? [{ text: `Night: infrared lights about ${Math.round(povCamera.irRangeFt ?? DEFAULT_IR_RANGE_FT)} ft (black and white)` }, ...cameraDetails(povCamera)]
+    : cameraDetails(povCamera);
   const viewDoc = useMemo<ViewDoc>(() => ({
     items,
     canvas: canvasSize,
@@ -3727,9 +3830,9 @@ export default function SecurityPlanner() {
 
   // A sample of what a click would place, for the preview under the cursor.
   const placePreview = useMemo(() => {
-    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[mode];
+    const kind = ({ "add-camera": "camera", "add-building": "building", "add-tree": "tree", "add-parking": "parking", "add-label": "label", "add-target": "target", "add-recorder": "recorder", "add-paving": "paving", "add-fence": "paving" } as Partial<Record<ToolMode, NewItemKind>>)[mode];
     if (!kind) return null;
-    return createItem(kind, 0, 0, { unitsPerFoot: planGeoRef?.unitsPerFoot ?? 1, ...toolDefaults });
+    return createItem(kind, 0, 0, { unitsPerFoot: planGeoRef?.unitsPerFoot ?? 1, ...toolDefaults, ...(mode === "add-fence" ? { pavingKind: "fence" as const } : {}) });
   }, [mode, toolDefaults, planGeoRef]);
 
   // Woods brush: plants trees inside the brush (a natural mix of sizes, spaced like a real wood,
@@ -3931,6 +4034,7 @@ export default function SecurityPlanner() {
       entries.push({ label: "Tree", run: place("add-tree") });
       entries.push({ label: "Car", run: place("add-parking") });
       entries.push({ label: "Driveway or walkway", run: place("add-paving") });
+      entries.push({ label: "Fence or wall", run: place("add-fence") });
       entries.push({ label: "Spot to protect (door, gate, driveway)", run: place("add-target") });
     }
     if (!entries.length) return null;
@@ -4395,6 +4499,7 @@ export default function SecurityPlanner() {
       case "add-tree": return "Click to place a tree";
       case "add-parking": return "Click to place a vehicle";
       case "add-paving": return "Click to place it, then drag its corners to fit";
+      case "add-fence": return "Click to place a fence, then drag its dots to bend it along your yard";
       case "add-label": return "Click to add a text label";
       case "add-target": return "Click a door, gate or driveway you want covered · Esc to cancel";
       case "add-recorder": return "Click where the recorder (NVR) goes, such as a closet or garage · Esc to cancel";
@@ -4489,6 +4594,16 @@ export default function SecurityPlanner() {
   const showProjectSettings = rightPanelMode === "project" && isRightPanelOpen;
   // The right panel is an inspector: it shows only when there's something to inspect or set.
   const inspectorVisible = (!!selectedItem || showProjectSettings) && (!povCamId || povSettings);
+  // (on a phone, picking something opens its panel to half the screen, and the map brings it into
+  // view above the panel and the tool bar)
+  useEffect(() => {
+    if (!narrow || !inspectorVisible) return;
+    setSheet(s => (s === "peek" ? "half" : s));
+    if (selectedId) {
+      const t = window.setTimeout(() => viewRef.current?.reveal(selectedId, 0, Math.round(window.innerHeight * 0.46) + 80), 260);
+      return () => window.clearTimeout(t);
+    }
+  }, [narrow, inspectorVisible, selectedId]);
   const exportNoticeTone = exportNotice?.tone ?? "success";
   const exportNoticeClass =
     exportNoticeTone === "error"
@@ -4882,11 +4997,11 @@ export default function SecurityPlanner() {
                     </p>
                   </div>
 
-                  <label className="flex items-center justify-between gap-2 cursor-pointer" title="Trees are found on the satellite photo and placed for you. Check them after importing.">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer" title="Trees are measured from the air (USGS LiDAR: real height and crown) where a survey covers the site, and found on the satellite photo elsewhere. Check them after importing.">
                     <span className="text-[10px] uppercase font-bold text-slate-400">Trees</span>
                     <span className="flex items-center gap-2 text-xs text-slate-300">
-                      Place from the photo
-                      <input type="checkbox" checked={importTreesCars} onChange={e => setImportTreesCars(e.target.checked)} className="accent-emerald-500" aria-label="Place trees from the photo" />
+                      Measured from the air or photo
+                      <input type="checkbox" checked={importTreesCars} onChange={e => setImportTreesCars(e.target.checked)} className="accent-emerald-500" aria-label="Place trees (measured from the air, or from the photo)" />
                     </span>
                   </label>
                   <label className="flex items-center justify-between gap-2 cursor-pointer" title="Experimental: finds most cars in parking lots, but around homes it also takes walls, curbs and shadows for cars. Check them after importing.">
@@ -5072,7 +5187,7 @@ export default function SecurityPlanner() {
                     </button>
                   )}
                   <p className="text-[10px] leading-relaxed text-slate-500">
-                    Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US, high detail) or AWS Terrain Tiles; buildings © OpenStreetMap contributors. Maps are north-up.
+                    Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US, high detail) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown). Maps are north-up.
                   </p>
                 </div>
               </div>
@@ -5137,9 +5252,46 @@ export default function SecurityPlanner() {
           Click an edge to insert a vertex.
         </div>
       )}
+      {goToOpen && (
+        <GoTo
+          entries={[
+            ...items.filter(i => i.type === "camera").map(i => ({ id: i.id, label: (i as CameraItem).label || "Camera", kind: "camera" as const })),
+            ...items.filter(i => i.type === "target").map(i => ({ id: i.id, label: (i as TargetItem).label || "Spot", kind: "spot" as const, hint: "spot to protect" })),
+            ...items.filter(i => i.type === "building").map((i, n) => ({ id: i.id, label: (i as BuildingItem).label?.trim() || `Building ${n + 1}`, kind: "building" as const })),
+            ...STEPS.map((st, n) => ({ id: st.id, label: st.label, kind: "step" as const, hint: `step ${n + 1}` }))
+          ]}
+          onPick={id => { setPovCamId(null); selectFromList(id); }}
+          onStep={st => { setPovCamId(null); handleWorkflowStep(st); }}
+          onClose={() => setGoToOpen(false)}
+        />
+      )}
       {/* --- Left sidebar: the guided workflow (steps) --- */}
-      {sidebarOpen && !povCamId && (
-        <aside className="absolute top-14 left-0 bottom-0 w-[22rem] z-30 bg-zinc-900 border-r border-white/10 overflow-y-auto custom-scrollbar" aria-label="Steps panel">
+      {(narrow ? !inspectorVisible : sidebarOpen) && !povCamId && (
+        <aside
+          className={narrow
+            ? "absolute inset-x-0 bottom-0 z-40 bg-zinc-900 border-t border-white/10 rounded-t-2xl shadow-2xl overflow-y-auto custom-scrollbar transition-[height] duration-200"
+            : "absolute top-14 left-0 bottom-0 w-[22rem] z-30 bg-zinc-900 border-r border-white/10 overflow-y-auto custom-scrollbar"}
+          style={narrow ? { height: sheetPx } : undefined}
+          aria-label="Steps panel"
+          data-sheet={narrow ? sheet : undefined}
+        >
+          {narrow && (
+            <div className="sticky top-0 z-10 bg-zinc-900 pt-1.5 pb-2 px-3 border-b border-white/5">
+              <SheetHandle sheet={sheet} onSheet={setSheet} />
+              <nav aria-label="Step bar" className="flex gap-1 overflow-x-auto">
+                {STEPS.map((st, i) => (
+                  <button
+                    key={st.id}
+                    onClick={() => { setPovCamId(null); handleWorkflowStep(st.id); if (sheet === "peek") setSheet("half"); }}
+                    aria-current={activeStep === st.id ? "step" : undefined}
+                    className={`shrink-0 min-h-[44px] px-3 rounded-xl text-sm font-semibold flex items-center gap-1.5 ${activeStep === st.id ? "bg-emerald-600 text-white" : "bg-white/5 text-slate-300"}`}
+                  >
+                    <span className="text-[11px] opacity-70">{i + 1}</span> {st.label}
+                  </button>
+                ))}
+              </nav>
+            </div>
+          )}
           <div className="p-5 flex flex-col gap-5">
                           <StepPanel
                 step={activeStep}
@@ -5231,6 +5383,7 @@ export default function SecurityPlanner() {
         className="absolute top-0 left-0 right-0"
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(v => !v)}
+        onGoTo={() => setGoToOpen(true)}
         projectName={projectName}
         onRename={setProjectName}
         onNew={() => { void handleNewProject(); }}
@@ -5309,7 +5462,7 @@ export default function SecurityPlanner() {
         </div>
       )}
 
-      <div className="absolute z-0 overflow-hidden" style={{ top: 56, bottom: 0, left: sidebarOpen && !povCamId ? 352 : 0, right: 0 }}>
+      <div className="absolute z-0 overflow-hidden" style={{ top: 56, bottom: 0, left: sidebarOpen && !povCamId && !narrow ? 352 : 0, right: 0 }}>
         {(viewMode === "plan" || viewMode === "iso3d") && !povCamId && renderToolDock()}
         {(viewMode === "plan" || viewMode === "iso3d") && (isTerrainMode || (mode !== "select" && mode !== "measure" && mode !== "add-open-part" && mode !== "add-opening" && mode !== "add-wing")) && (
           <div className="absolute top-3 left-3 z-40 w-72 max-h-[calc(100%-6.5rem)] overflow-y-auto custom-scrollbar rounded-2xl border border-white/10 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur" aria-label="Tool options">
@@ -5868,10 +6021,10 @@ export default function SecurityPlanner() {
                   onNight={setPovNight}
                   settingsOpen={inspectorVisible}
                   onSettings={() => setPovSettings(v => !v)}
-                  rightInset={inspectorVisible ? 320 : 0}
+                  rightInset={inspectorVisible && !narrow ? 320 : 0}
                 />
               )}
-              rightInset={inspectorVisible ? 320 : 0}
+              rightInset={inspectorVisible && !narrow ? 320 : 0}
             />
                 {demAlignMode && demPreview && (
                   <div className="absolute top-4 left-4 z-40 w-80 rounded-xl border border-white/10 bg-zinc-900/90 shadow-xl backdrop-blur">
@@ -6010,8 +6163,8 @@ export default function SecurityPlanner() {
             )}
 
             {viewMode === "plan" && items.length === 0 && !backgroundImg && !isTerrainMode && mode === "select" && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-                <div className="pointer-events-auto w-[26rem] max-w-[90%] rounded-2xl border border-white/10 bg-zinc-900/95 shadow-2xl p-6 space-y-4 text-center">
+              <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none" style={narrow ? { bottom: sheetPx + 76 } : undefined}>
+                <div className="pointer-events-auto w-[26rem] max-w-[90%] rounded-2xl border border-white/10 bg-zinc-900/95 shadow-2xl p-6 max-md:p-4 space-y-4 max-md:space-y-3 text-center">
                   <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
                     <Mountain className="w-6 h-6" />
                   </div>
@@ -6035,7 +6188,7 @@ export default function SecurityPlanner() {
             )}
 
             {(viewMode === "plan" || viewMode === "iso3d") && !povCamId && (
-              <div className="absolute bottom-4 left-4 z-30 flex flex-col items-start gap-2 pointer-events-none">
+              <div className="absolute left-4 z-30 flex flex-col items-start gap-2 pointer-events-none" style={{ bottom: narrow ? sheetPx + 72 : 16 }}>
                 <div
                   ref={cameraReadoutRef}
                   data-testid="camera-readout"
@@ -6053,7 +6206,8 @@ export default function SecurityPlanner() {
                       Coverage zones
                       <input type="checkbox" checked={showDoriZones} onChange={e => setShowDoriZones(e.target.checked)} className="accent-emerald-500" />
                     </label>
-                    {showDoriZones && (
+                    {/* (on a phone, the colors' key only while the panel is small: the map is small) */}
+                    {showDoriZones && !(narrow && sheet !== "peek") && (
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
                         {DORI_LEVELS.map(level => (
                           <span key={level.id} className="flex items-center gap-1.5" title={level.hint}>
@@ -6069,28 +6223,39 @@ export default function SecurityPlanner() {
                     )}
                   </div>
                 )}
-                {(siteLocation || backgroundImg) && (
-                <div className="flex items-center gap-1.5">
-                {siteLocation && (
+                {(siteLocation || backgroundImg || hasTerrain) && (
                   <div className="relative pointer-events-auto">
                     <button
                       data-popover-toggle
                       onClick={() => setSunOpen(o => !o)}
                       aria-expanded={sunOpen}
-                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-zinc-800"
-                      title="Sun and shadows: pick the date and time"
+                      aria-label="Map settings"
+                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-zinc-800"
+                      title="How the map looks: sun and time of day, ground texture, roofs, elevation"
                     >
-                      <Sun className="w-3.5 h-3.5 text-amber-300" />
-                      {sunTime === null ? "Now" : sunMoment.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                      {sunNow && sunNow.altitude <= 0 && <span className="text-slate-400">· night</span>}
+                      <Layers className="w-3.5 h-3.5 text-emerald-300" />
+                      Map
+                      {siteLocation && (
+                        <span className="flex items-center gap-1 text-slate-400 font-medium">
+                          <Sun className="w-3 h-3 text-amber-300" />
+                          {sunMode === "afternoon" ? "Afternoon" : sunMode === "now" ? "Now" : sunMoment.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                          {sunNow && sunNow.altitude <= 0 && <span>· night</span>}
+                        </span>
+                      )}
                     </button>
                     {sunOpen && (
-                      <div data-popover className="absolute bottom-full mb-2 left-0 w-72 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-3 space-y-2.5 z-50" data-testid="sun-panel">
+                      <div data-popover className="absolute bottom-full mb-2 left-0 w-80 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-3 space-y-3 z-50" data-testid="map-panel">
+                        {siteLocation && (
+                          <div className="space-y-2.5" data-testid="sun-panel">
                         <div className="flex items-center justify-between">
                           <div className="text-xs font-semibold text-slate-100">Sun and shadows</div>
-                          <button onClick={() => setSunTime(null)} aria-pressed={sunTime === null} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${sunTime === null ? "border-amber-400/50 bg-amber-500/20 text-amber-100" : "border-white/10 text-slate-300 hover:bg-white/10"}`}>
-                            Now
-                          </button>
+                          <div className="flex gap-1">
+                            {(["afternoon", "now"] as const).map(m => (
+                              <button key={m} onClick={() => { setSunMode(m); setNowTick(Date.now()); }} aria-pressed={sunMode === m} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${sunMode === m ? "border-amber-400/50 bg-amber-500/20 text-amber-100" : "border-white/10 text-slate-300 hover:bg-white/10"}`}>
+                                {m === "afternoon" ? "Afternoon" : "Now"}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                         <label className="block text-[11px] text-slate-300">
                           <span className="flex justify-between">
@@ -6151,20 +6316,24 @@ export default function SecurityPlanner() {
                           {sunNow ? (sunNow.altitude > 0 ? `Sun ${Math.round(sunNow.altitude)}° up, from the ${["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(sunNow.azimuth / 45) % 8]}.` : "The sun is down: use Night in a camera view to see infrared.") : ""} Shadows fall as they really do at your address.
                         </p>
                       </div>
-                    )}
-                  </div>
-                )}
-                {backgroundImg && (
-                  <label className="flex items-center gap-1.5 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg px-2 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer hover:bg-zinc-800 pointer-events-auto" title="Grass, concrete, asphalt and gravel texture where the satellite photo shows them (shows up close)">
-                    <input type="checkbox" checked={groundDetail} onChange={e => setGroundDetail(e.target.checked)} className="accent-emerald-500" aria-label="Ground texture" />
-                    Ground texture
-                  </label>
-                )}
-                </div>
-                )}
-                {(hasTerrain || (backgroundImg && items.some(i => i.type === "building"))) && (
-                <div className="flex items-center gap-1 rounded-lg bg-zinc-900/90 border border-white/10 shadow-lg p-0.5 pointer-events-auto">
-                {hasTerrain && (
+                        )}
+                        {(backgroundImg || hasTerrain) && (
+                          <div className={`space-y-2 ${siteLocation ? "pt-3 border-t border-white/10" : ""}`}>
+                            {backgroundImg && (
+                              <label className="flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-200 cursor-pointer" title="Grass, concrete, asphalt and gravel where the satellite photo shows them, and grass blades up close">
+                                Ground texture
+                                <input type="checkbox" checked={groundDetail} onChange={e => setGroundDetail(e.target.checked)} className="accent-emerald-500" aria-label="Ground texture" />
+                              </label>
+                            )}
+                            {backgroundImg && items.some(i => i.type === "building") && (
+                              <label className="flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-200 cursor-pointer" title="Show the satellite photo on building roofs">
+                                Photo on roofs
+                                <input type="checkbox" checked={roofPhoto} onChange={e => setRoofPhoto(e.target.checked)} className="accent-emerald-500" aria-label="Photo on roofs" />
+                              </label>
+                            )}
+                            {hasTerrain && (
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-200">
+                                Elevation
                   <div className="flex items-center gap-0.5" role="group" aria-label="Elevation display" title="Elevation">
                     <Mountain className="w-3.5 h-3.5 text-slate-400 mx-1.5" />
                     {([
@@ -6182,15 +6351,13 @@ export default function SecurityPlanner() {
                       </button>
                     ))}
                   </div>
-                )}
-                {backgroundImg && items.some(i => i.type === "building") && (
-                  <label className={`flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer rounded-md hover:bg-white/10 ${hasTerrain ? "border-l border-white/10 rounded-l-none" : ""}`} title="Show the satellite photo on building roofs">
-                    <input type="checkbox" checked={roofPhoto} onChange={e => setRoofPhoto(e.target.checked)} className="accent-emerald-500" aria-label="Photo on roofs" />
-                    Photo on roofs
-                  </label>
-                )}
-
-                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
                 {hasTerrain && elevationOverlay !== "off" && (
                   <div className="rounded-xl bg-zinc-900/90 border border-white/10 shadow-lg px-3 py-2 text-[10px] text-slate-300 pointer-events-auto">
@@ -6223,11 +6390,11 @@ export default function SecurityPlanner() {
         </div>
 
         {/* What the selected camera sees: a window you can drag (it snaps to the edges), resize or minimize */}
-        {selectedCamera && showCameraPreview && viewMode !== "nvr" && !povCamId && (
+        {selectedCamera && showCameraPreview && viewMode !== "nvr" && !povCamId && !narrow && (
           <FloatingWindow
             label="Camera view"
             storageKey="scp.cameraViewPos"
-            rightInset={inspectorVisible ? 320 : 0}
+            rightInset={inspectorVisible && !narrow ? 320 : 0}
             width={previewWidth}
             onWidth={setPreviewWidth}
             minWidth={240}
@@ -6285,7 +6452,7 @@ export default function SecurityPlanner() {
             </div>
           </FloatingWindow>
         )}
-        {selectedCamera && !showCameraPreview && viewMode !== "nvr" && !povCamId && (
+        {selectedCamera && !showCameraPreview && viewMode !== "nvr" && !povCamId && !narrow && (
           <button
             onClick={() => setShowCameraPreview(true)}
             className="absolute bottom-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full bg-zinc-900/95 border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-xl hover:bg-zinc-800"
@@ -6295,7 +6462,15 @@ export default function SecurityPlanner() {
         )}
 
         {/* --- Properties Sidebar (Docked) --- */}
-        <div className={`absolute right-0 top-14 bottom-0 w-80 bg-zinc-900/95 backdrop-blur border-l border-white/10 shadow-2xl overflow-y-auto z-40 custom-scrollbar ${inspectorVisible ? "block" : "hidden"}`} aria-label="Inspector">
+        <div
+          className={`${narrow
+            ? "fixed inset-x-0 bottom-0 bg-zinc-900 border-t border-white/10 rounded-t-2xl transition-[height] duration-200"
+            : "absolute right-0 top-14 bottom-0 w-80 bg-zinc-900/95 backdrop-blur border-l border-white/10"} shadow-2xl overflow-y-auto z-40 custom-scrollbar ${inspectorVisible ? "block" : "hidden"}`}
+          style={narrow ? { height: sheetPx } : undefined}
+          aria-label="Inspector"
+          data-sheet={narrow ? sheet : undefined}
+        >
+          {narrow && <div className="sticky top-0 z-10 bg-zinc-900 pt-1.5 px-3"><SheetHandle sheet={sheet} onSheet={setSheet} /></div>}
           {selectedItem && !showProjectSettings ? (
             <div className="p-6 flex flex-col gap-6">
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
@@ -6400,12 +6575,41 @@ export default function SecurityPlanner() {
               {selectedItem.type === "paving" && (() => {
                 const pv = selectedItem as PavingItem;
                 const choice = (on: boolean) => `px-2 py-1.5 text-xs rounded transition-colors ${on ? "bg-blue-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`;
+                if (pv.kind === "fence") {
+                  const style = pv.fenceStyle ?? "boards";
+                  const heightFt = pv.fenceHeight ?? FENCE_STYLES[style].heightFt;
+                  return (
+                    <div className={panelSectionLoose}>
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold text-slate-400 uppercase">Kind</label>
+                        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Fence kind" data-testid="fence-style">
+                          {(Object.keys(FENCE_STYLES) as FenceStyle[]).map(k => (
+                            <button key={k} aria-pressed={style === k}
+                              onClick={() => { updateItem(pv.id, { fenceStyle: k, fenceHeight: FENCE_STYLES[k].heightFt } as Partial<PavingItem>); setTimeout(() => saveHistory(), 50); }}
+                              className={choice(style === k)}>
+                              {FENCE_STYLES[k].label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-slate-400">{FENCE_STYLES[style].solid ? "Cameras can't see through it." : "Cameras see through it."}</p>
+                      </div>
+                      <label className="block space-y-2">
+                        <span className="text-xs font-semibold text-slate-400 uppercase flex justify-between"><span>Height</span><span>{heightFt} ft</span></span>
+                        <input type="range" min={2} max={12} step={0.5} value={heightFt}
+                          onChange={e => updateItem(pv.id, { fenceHeight: Number(e.target.value) } as Partial<PavingItem>)}
+                          onPointerUp={() => setTimeout(() => saveHistory(), 50)}
+                          className="w-full accent-emerald-500" aria-label="Fence height in feet" />
+                      </label>
+                      <p className="text-[11px] text-slate-400">Drag its dots to bend it; drag the middle of a stretch to add a bend.</p>
+                    </div>
+                  );
+                }
                 return (
                   <div className={panelSectionLoose}>
                     <div className="space-y-2">
                       <label className="text-xs font-semibold text-slate-400 uppercase">What is it?</label>
                       <div className="grid grid-cols-3 gap-1" role="group" aria-label="Paving kind">
-                        {(Object.keys(PAVING_KINDS) as PavingKind[]).map(k => (
+                        {(Object.keys(PAVING_KINDS) as PavingKind[]).filter(k => k !== "fence").map(k => (
                           <button
                             key={k}
                             aria-pressed={pv.kind === k}
@@ -6417,6 +6621,7 @@ export default function SecurityPlanner() {
                         ))}
                       </div>
                     </div>
+{pv.kind !== "pool" && (
                     <div className="space-y-2">
                       <label className="text-xs font-semibold text-slate-400 uppercase">Surface</label>
                       <div className="grid grid-cols-2 gap-1" role="group" aria-label="Surface">
@@ -6427,6 +6632,7 @@ export default function SecurityPlanner() {
                         ))}
                       </div>
                     </div>
+                    )}
                     <div className="space-y-2">
                       <label className="text-xs font-semibold text-slate-400 uppercase">Shape</label>
                       <div className="grid grid-cols-2 gap-1" role="group" aria-label="Paving shape">
@@ -6731,6 +6937,42 @@ export default function SecurityPlanner() {
                               aria-label="Roof slope (inches per foot)"
                             />
                           </label>
+                        )}
+                        {(b.mine ?? !b.importSource) && !b.openSides && (
+                          <>
+                            <div className="text-[11px] font-semibold text-slate-300">Walls</div>
+                            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Siding" data-testid="building-siding">
+                              {SIDING_CHOICES.map(c => {
+                                const on = (b.siding ?? "lap") === c.id;
+                                return (
+                                  <button key={c.id} type="button" aria-pressed={on} title={c.label}
+                                    onClick={() => { updateItem(b.id, { siding: c.id } as Partial<BuildingItem>); setTimeout(() => saveHistory(), 50); }}
+                                    className={`flex items-center gap-1.5 p-1 rounded-lg text-[11px] font-semibold border text-left ${on ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100" : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}>
+                                    <span className="w-5 h-5 rounded shrink-0 bg-cover bg-center border border-black/30" style={{ backgroundImage: `url(${scanUrl(SIDING_SCAN[c.id])})` }} />
+                                    <span className="truncate">{c.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {(b.roofType ?? "auto") !== "flat" && !(roofPhoto && backgroundImg) && (
+                              <>
+                                <div className="text-[11px] font-semibold text-slate-300">Roofing</div>
+                                <div className="grid grid-cols-3 gap-1" role="group" aria-label="Roofing" data-testid="building-roofing">
+                                  {ROOFING_CHOICES.map(c => {
+                                    const on = (b.roofing ?? "shingles") === c.id;
+                                    return (
+                                      <button key={c.id} type="button" aria-pressed={on} title={c.label}
+                                        onClick={() => { updateItem(b.id, { roofing: c.id } as Partial<BuildingItem>); setTimeout(() => saveHistory(), 50); }}
+                                        className={`flex items-center gap-1.5 p-1 rounded-lg text-[11px] font-semibold border text-left ${on ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100" : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}>
+                                        <span className="w-5 h-5 rounded shrink-0 bg-cover bg-center border border-black/30" style={{ backgroundImage: `url(${scanUrl(ROOFING_SCAN[c.id])})` }} />
+                                        <span className="truncate">{c.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
+                          </>
                         )}
                         <p className="text-[11px] text-slate-400">
                           {b.gableWalls ? "Custom roof ends. " : ""}Click the little roof shapes beside each wall on the map to make that end a gable <span className="text-purple-300">▲</span> or a hip.
@@ -7179,7 +7421,7 @@ export default function SecurityPlanner() {
                       {(['deciduous', 'conifer', 'palm', 'bush'] as const).map(type => (
                         <button
                           key={type}
-                          onClick={() => updateItem(selectedItem.id, { treeType: type })}
+                          onClick={() => updateItem(selectedItem.id, { treeType: type, species: undefined, variant: undefined, seed: undefined })}
                           className={`px-2 py-1.5 text-xs rounded capitalize transition-colors ${((selectedItem as TreeItem).treeType ?? 'deciduous') === type
                             ? 'bg-emerald-600 text-white'
                             : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
@@ -7190,6 +7432,39 @@ export default function SecurityPlanner() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Species (ez-tree's kinds) and another tree of it */}
+                  {((selectedItem as TreeItem).treeType ?? 'deciduous') !== 'palm' && (() => {
+                    const tree = selectedItem as TreeItem;
+                    const shape = tree.treeType === 'conifer' ? 'conifer' : tree.treeType === 'bush' ? 'bush' : 'broadleaf';
+                    const current = tree.species ?? speciesOfPreset(shape, specOf(shape, tree.variant ?? variantOf(tree.id, shape)).preset);
+                    return (
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold text-slate-400 uppercase">Species</label>
+                        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Species" data-testid="tree-species">
+                          {SPECIES[shape].map(sp => (
+                            <button
+                              key={sp.id}
+                              aria-pressed={current === sp.id}
+                              onClick={() => updateItem(tree.id, { species: sp.id, leaf: undefined })}
+                              className={`px-1 py-1.5 text-[11px] rounded transition-colors truncate ${current === sp.id ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                              title={sp.label}
+                            >
+                              {sp.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          onClick={() => updateItem(tree.id, { seed: Math.floor(Math.random() * 1e6), species: current, variant: undefined })}
+                          className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-slate-200"
+                          title="Grow a different tree of this species"
+                          data-testid="tree-new-shape"
+                        >
+                          <Shuffle className="w-3.5 h-3.5" /> New shape
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {/* Height Slider */}
                   <div className="space-y-2">
@@ -7246,7 +7521,22 @@ export default function SecurityPlanner() {
                 <>
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-1" data-testid="camera-verdict">
                   {cameraDetails(selectedItem as CameraItem).map((d, i) => (
-                    <div key={i} className={`text-xs ${d.tone === "good" ? "text-emerald-300" : d.tone === "warn" ? "text-amber-300" : d.tone === "bad" ? "text-red-300" : "text-slate-300"}`}>{d.text}</div>
+                    <div key={i} className={`text-xs ${d.tone === "good" ? "text-emerald-300" : d.tone === "warn" ? "text-amber-300" : d.tone === "bad" ? "text-red-300" : "text-slate-300"}`}>
+                      {d.text}
+                      {d.fix && (
+                        <button
+                          onClick={() => {
+                            const cam = selectedItem as CameraItem;
+                            if (d.fix!.heightFt !== undefined) setCameraMountHeight(cam, d.fix!.heightFt);
+                            if (d.fix!.pitch !== undefined) updateItem(cam.id, { pitch: d.fix!.pitch });
+                            setTimeout(() => saveHistory(), 50);
+                          }}
+                          className="ml-1.5 px-1.5 py-0.5 rounded-md border border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 text-[11px] font-semibold"
+                        >
+                          {d.fix.label}
+                        </button>
+                      )}
+                    </div>
                   ))}
                   <button onClick={() => lookThrough(selectedItem.id)} className="mt-1.5 w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">
                     <Eye className="w-4 h-4" /> Look through this camera

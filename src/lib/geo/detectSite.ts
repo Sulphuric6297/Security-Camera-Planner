@@ -4,6 +4,7 @@ import { pointInPolygonXY } from "../geometry";
 import { createItem } from "../items";
 import { buildingWorldPoints } from "../planGeom";
 import type { BuildingItem, ParkingItem, TreeItem } from "../../types";
+import type { LidarTree } from "../lidar";
 import { detectTrees, detectVehicles, type DetectImage } from "./detect";
 import { creditHeightPx } from "./imagery";
 
@@ -88,6 +89,16 @@ export const findSiteObjects = (
     .filter(v => !trees.some(t => Math.hypot(t.x - v.x, t.y - v.y) < t.radius));
   return { trees, vehicles };
 };
+
+/**
+ * Trees measured from the air (USGS LiDAR) as plan items, at their measured height and crown.
+ * @param rect where the site sits on the plan (plan units); the trees are in feet from its north-west corner
+ */
+export const lidarTreeItems = (trees: LidarTree[], rect: SiteRect, unitsPerFoot: number): TreeItem[] =>
+  trees.map(([x, y, height, radius, conifer]) => {
+    const item = createItem("tree", rect.x + x * unitsPerFoot, rect.y + y * unitsPerFoot, { unitsPerFoot, treeType: conifer ? "conifer" : "deciduous" }) as TreeItem;
+    return { ...item, radius: radius * unitsPerFoot, height: height * unitsPerFoot, importSource: "lidar" as const };
+  });
 
 /**
  * @param rect where the photo sits on the plan (plan units)

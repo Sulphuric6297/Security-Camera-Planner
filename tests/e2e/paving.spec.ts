@@ -97,6 +97,11 @@ test.describe("paving in the app", () => {
     expect(pv.pathWidth).toBeCloseTo(12, 1);
     // It is drawn in the 3D scene
     expect(await page.evaluate(() => !!(window as any).__scpThree().scene.getObjectByName("paving"))).toBe(true);
+    // With the photographed asphalt up close (no photo needed: the scans load for it)
+    await expect.poll(() => page.evaluate(() => {
+      const m = (window as any).__scpThree().scene.getObjectByName("paving")?.material;
+      return `${m?.customProgramCacheKey?.() ?? ""}|${!!(window as any).__scpView.ground.detail.detailMap.value}`;
+    })).toMatch(/^dg-surface-scan.*\|true$/);
     await page.keyboard.press("Escape");
     await page.evaluate(id => (window as any).__scpSelect(id), pv.id);
     await page.keyboard.press("f"); // zoom to it
@@ -149,5 +154,19 @@ test.describe("paving in the app", () => {
     await inspector.getByRole("group", { name: "Paving shape" }).getByRole("button", { name: "Bendable path" }).click();
     const [again] = await itemsOfType(page, "paving");
     expect(again.path).toHaveLength(2);
+  });
+
+  test("a pool is water that reflects the sky, in a concrete edge; it has no surface to pick", async ({ page }) => {
+    await placeWithKey(page, "w", 0.5, 0.5);
+    const inspector = page.getByLabel("Inspector");
+    await inspector.getByRole("group", { name: "Paving kind" }).getByRole("button", { name: "Pool" }).click();
+    await expect.poll(async () => (await itemsOfType(page, "paving"))[0].kind).toBe("pool");
+    await expect(inspector.getByRole("group", { name: "Surface" })).toHaveCount(0);
+    const water = () => page.evaluate(() => {
+      let found = "";
+      (window as any).__scpThree().scene.traverse((o: any) => { if (o.name === "pool-water") found = o.material.customProgramCacheKey(); });
+      return found;
+    });
+    await expect.poll(water).toBe("dg-water");
   });
 });

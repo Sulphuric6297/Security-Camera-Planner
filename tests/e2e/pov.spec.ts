@@ -31,6 +31,51 @@ test.describe("looking through a camera", () => {
     await expect(page.getByRole("toolbar", { name: "Tools" })).toBeVisible();
   });
 
+  test("by day the camera's picture has a photographed sky; at night it has none", async ({ page }) => {
+    await placeWithKey(page, "c", 0.5, 0.5);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("camera-look")).toBeVisible();
+    const sky = () => page.evaluate(() => (window as any).__scpThree().scene.getObjectByName("photo-sky")?.userData.sky ?? "");
+    // (no site location: the usual high afternoon sun, so the midday sky)
+    await expect.poll(sky, { timeout: 15_000 }).toBe("midday");
+    // ...and the sky lights the scene (its photo as the light from all round, not a studio's)
+    await expect.poll(() => page.evaluate(() => (window as any).__scpThree().scene.environmentIntensity)).toBeCloseTo(0.55, 2);
+    // Midnight at a real place: the sun is down, no photographed sky
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+    await page.getByRole("button", { name: "Map settings" }).click();
+    await page.getByLabel("Time of day").fill("360"); // 06:00 UTC: about midnight in Illinois
+    await page.getByRole("button", { name: "Map settings" }).click();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("camera-look")).toBeVisible();
+    const shown = () => page.evaluate(() => {
+      const s = (window as any).__scpView;
+      return s.photoSkyShown?.() ?? null;
+    });
+    await expect.poll(shown).toBe(false);
+  });
+
+  test("planning at night still shows the place by day (Afternoon); Now shows it as it is now", async ({ page }) => {
+    // 1 am at the site, in June
+    await page.clock.setFixedTime(new Date("2026-06-15T06:00:00Z"));
+    await page.reload();
+    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+    await placeWithKey(page, "c", 0.5, 0.5);
+    const sunButton = page.getByRole("button", { name: "Map settings" });
+    await expect(sunButton).toHaveText(/Afternoon/);
+    await expect(sunButton).not.toHaveText(/night/);
+    await page.keyboard.press("Enter");
+    const shown = () => page.evaluate(() => (window as any).__scpView.photoSkyShown());
+    await expect.poll(shown, { timeout: 15_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+    await sunButton.click();
+    await page.getByTestId("sun-panel").getByRole("button", { name: "Now" }).click();
+    await expect(sunButton).toHaveText(/Now.*night/);
+    await sunButton.click();
+    await page.keyboard.press("Enter");
+    await expect.poll(shown).toBe(false);
+  });
+
   test("the picture fills the window; Settings (S) brings the lens panel beside it", async ({ page }) => {
     await placeWithKey(page, "c", 0.5, 0.5);
     await expect(page.getByRole("complementary", { name: "Steps panel" })).toBeVisible();
@@ -143,7 +188,8 @@ test.describe("looking through a camera", () => {
       const g = c.getContext("2d");
       const d = g.getImageData(0, 0, 320, 180).data;
       let sky = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i + 1] && d[i + 2] > 150) sky++;
+      // (a daylight sky, photographed: bright, blue to grey-white, never green)
+      for (let i = 0; i < d.length; i += 4) if (d[i + 2] >= d[i + 1] - 4 && (d[i] + d[i + 1] + d[i + 2]) / 3 > 120) sky++;
       return { width: c.width, height: c.height, skyShare: sky / (d.length / 4) };
     }, cam.id);
     expect(shot.width).toBe(320);
@@ -153,6 +199,7 @@ test.describe("looking through a camera", () => {
   });
 
   test("Night shows the camera's infrared picture: dark beyond its reach, black and white", async ({ page }) => {
+    test.setTimeout(180_000); // an import, then day and night camera pictures drawn in software (slow without a GPU)
     await importSite(page);
     await page.keyboard.press("Escape");
     await placeWithKey(page, "c", 0.5, 0.5);
@@ -167,22 +214,23 @@ test.describe("looking through a camera", () => {
     await expect(page.getByTestId("camera-look-details")).toContainText(/infrared lights about 100 ft/);
     const canvasFilter = () => page.getByTestId("plan").locator("canvas").first().evaluate(c => getComputedStyle(c).filter);
     expect(await canvasFilter()).toContain("grayscale");
-    // The night picture is grey and much darker than the day picture
+    // The night picture is grey, and dark beyond the lamp's reach: the far part of the picture (its
+    // top third: the distance and the sky) is much darker than by day. (Close by, infrared lights
+    // a lawn about as brightly as daylight does a green one, as real night footage shows.)
     const stats = await page.evaluate(id => {
       const v = (window as any).__scpView;
       const measure = (night: boolean) => {
         const d = v.renderCameraView(id, 320, 180, night).getContext("2d").getImageData(0, 0, 320, 180).data;
-        let luma = 0, chroma = 0;
+        let far = 0, chroma = 0;
         for (let i = 0; i < d.length; i += 4) {
-          luma += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          if (i / 4 < 320 * 60) far += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
           chroma += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]);
         }
-        const n = d.length / 4;
-        return { luma: luma / n, chroma: chroma / n };
+        return { far: far / (320 * 60), chroma: chroma / (d.length / 4) };
       };
       return { day: measure(false), night: measure(true) };
     }, cam.id);
-    expect(stats.night.luma).toBeLessThan(stats.day.luma * 0.75);
+    expect(stats.night.far).toBeLessThan(stats.day.far * 0.4);
     expect(stats.night.chroma).toBeLessThan(3);
     // N toggles it; leaving the camera view goes back to day
     await page.keyboard.press("n");

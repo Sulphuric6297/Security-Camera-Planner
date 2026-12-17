@@ -4,6 +4,9 @@
 import * as THREE from "three";
 import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
+import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
+import { createBlockWall, createFence, createHedge } from "./fences";
+import { waterMaterial } from "./water";
 
 type P = { x: number; y: number };
 
@@ -12,7 +15,9 @@ export const PAVING_LIFT = 0.06;
 
 /** How many feet one copy of each surface's texture covers. */
 const TILE_FT: Record<PavingSurface, number> = { asphalt: 8, concrete: 5, gravel: 4, pavers: 2 };
-const BASE_COLOR: Record<PavingSurface, string> = { asphalt: "#3c3f42", concrete: "#bdb8ae", gravel: "#a59d8c", pavers: "#a8775a" };
+/** The scan each surface takes (see three/groundDetail's LAYERS); pavers have none. */
+const SCAN_LAYER: Partial<Record<PavingSurface, number>> = { concrete: layerOf("concrete"), asphalt: layerOf("asphalt"), gravel: layerOf("gravel") };
+const BASE_COLOR: Record<PavingSurface, string> = { asphalt: "#3c3f42", concrete: "#a29d93", gravel: "#948c7c", pavers: "#a8775a" };
 
 /** The part of a polygon inside an axis-aligned box (Sutherland-Hodgman, one side at a time). */
 export const clipToBox = (poly: P[], x0: number, y0: number, x1: number, y1: number) => {
@@ -105,7 +110,49 @@ const surfaceTexture = (surface: PavingSurface) => {
  * The paving as a mesh in plan/world coordinates (place it at the origin): its outline cut along
  * the terrain grid (`grid`, the size of a terrain cell) with every corner at the ground's height.
  */
-export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1) => {
+/** A fence or wall along its line (in plan units, place it at the origin): GlideLine's built fences,
+ * made in feet and scaled. */
+const createFenceModel = (item: PavingItem, groundAt: (x: number, y: number) => number, upf: number) => {
+  const a = (item.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  // (its line in plan feet)
+  const line = (item.path ?? []).map(p => ({ x: (item.x + p.x * cos - p.y * sin) / upf, y: (item.y + p.x * sin + p.y * cos) / upf }));
+  const style = item.fenceStyle ?? "boards";
+  const h = item.fenceHeight ?? 6;
+  const feetGround = (x: number, y: number) => groundAt(x * upf, y * upf) / upf;
+  const seed = item.id.split("").reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483646, 7) + 1;
+  const model = style === "wall" ? createBlockWall(line, feetGround, 1.2, h) : style === "hedge" ? createHedge(line, feetGround, 3, h, seed) : createFence(line, feetGround, h, style);
+  model.scale.setScalar(upf);
+  const group = new THREE.Group();
+  group.add(model);
+  group.name = "fence";
+  return group;
+};
+
+/** A pool: water that reflects the sky (GlideLine's), in a concrete edge 1.5 ft wide round it. */
+const createPool = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, upf: number, detail?: GroundDetailUniforms) => {
+  const pts = item.points ?? [];
+  const edge = 1.5 * upf;
+  // (each corner pushed out from the middle: an even edge round a rectangle's sides)
+  const cx = pts.reduce((a, p) => a + p.x, 0) / (pts.length || 1), cy = pts.reduce((a, p) => a + p.y, 0) / (pts.length || 1);
+  const grown = pts.map(p => { const dx = p.x - cx, dy = p.y - cy, l = Math.hypot(dx, dy) || 1; return { x: p.x + (dx / l) * edge * Math.SQRT2, y: p.y + (dy / l) * edge * Math.SQRT2 }; });
+  const group = new THREE.Group();
+  const coping = createPaving({ ...item, kind: "patio", surface: "concrete", points: grown, path: undefined }, groundAt, grid, upf, detail);
+  const water = createPaving({ ...item, kind: "patio", surface: "concrete", path: undefined }, groundAt, grid, upf);
+  water.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = waterMaterial("#3aa7c9", "#cfc9bd", 0.12);
+    m.position.y += 0.02 * upf;
+    m.name = "pool-water";
+  });
+  group.add(coping, water);
+  group.userData.flat = true;
+  return group;
+};
+
+export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms): THREE.Group => {
+  if (item.kind === "fence") return createFenceModel(item, groundAt, unitsPerFoot);
+  if (item.kind === "pool") return createPool(item, groundAt, grid, unitsPerFoot, detail);
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);
@@ -136,7 +183,10 @@ export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) 
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
-  const map = surfaceTexture(item.surface);
+  // Concrete, asphalt and gravel: the photographed scans up close (three/groundDetail), on the
+  // surface's own color; pavers keep their drawn bricks and joints
+  const scan = detail ? SCAN_LAYER[item.surface] : undefined;
+  const map = scan === undefined ? surfaceTexture(item.surface) : null;
   const mat = new THREE.MeshStandardMaterial({
     color: map ? 0xffffff : BASE_COLOR[item.surface],
     map,
@@ -146,6 +196,12 @@ export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) 
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -4
   });
+  if (scan !== undefined && detail) {
+    addSurfaceDetail(mat, detail, scan, 1, false, 0, 0, 0.3);
+    // (lit by the sun and the sky, not as brightly by the studio light the scene's environment
+    // gives shiny things: a light, flat surface went near white in the sun)
+    mat.envMapIntensity = 0.45;
+  }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "paving";
   mesh.receiveShadow = true;

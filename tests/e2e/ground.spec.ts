@@ -2,7 +2,7 @@
 // worked out from its colors and graininess, and real-scale texture of each is laid over it.
 import { readFileSync } from "fs";
 import { decode } from "fast-png";
-import { test, expect, importSite, planPoint } from "./fixtures";
+import { test, expect, importSite, planPoint, placeWithKey } from "./fixtures";
 import { classifyCover, coverAt, coverOfColor } from "../../src/lib/geo/landCover";
 import { paintAt, paintCircle, paintStroke } from "../../src/lib/groundPaint";
 
@@ -146,6 +146,28 @@ test.describe("ground texture in the map", () => {
     await expect.poll(async () => Object.keys(await page.evaluate(() => (window as any).__scpProject().groundPaint ?? {})).length).toBe(count);
   });
 
+  test("grass blades grow on the photo's lawn in a camera's picture; off with the ground texture, and without a graphics card", async ({ page }) => {
+    test.setTimeout(180_000); // an import, then camera pictures with grass drawn in software (slow without a GPU)
+    await importSite(page);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "c", 0.3, 0.7);
+    const blades = () => page.evaluate(() => (window as any).__scpView.grassBlades());
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("camera-look")).toBeVisible();
+    // (automatic: none here, a browser drawing without a graphics card)
+    await page.waitForTimeout(500);
+    expect(await blades()).toBe(0);
+    // (the lightest grass: drawing blades without a graphics card, as here, is slow)
+    await page.evaluate(() => (window as any).__scpView.setGrass(1));
+    await expect.poll(blades, { timeout: 30_000 }).toBeGreaterThan(1000);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Map settings" }).click();
+    await page.getByLabel("Ground texture").uncheck();
+    await page.getByRole("button", { name: "Map settings" }).click();
+    await page.keyboard.press("Enter");
+    await expect.poll(blades).toBe(0);
+  });
+
   test("after an import the photo gets its ground texture up close; the switch turns it off and on, and is remembered", async ({ page }) => {
     await importSite(page);
     // Close up (far away it is skipped: it would not show)
@@ -156,13 +178,18 @@ test.describe("ground texture in the map", () => {
       const c = d.coverMap.value;
       let grass = 0;
       if (c) for (let i = 0; i < c.image.width * c.image.height; i++) if (c.image.data[i * 4] > 127) grass++;
-      return { on: d.groundDetail.value, cover: !!c, pattern: !!d.detailMap.value, grassShare: c ? grass / (c.image.width * c.image.height) : 0 };
+      return { on: d.groundDetail.value, cover: !!c, pattern: !!d.detailMap.value, layers: d.detailMap.value?.image?.depth ?? 0, bumps: !!d.detailNormal.value, grassShare: c ? grass / (c.image.width * c.image.height) : 0 };
     });
     await expect.poll(async () => (await state()).on, { timeout: 30_000 }).toBe(1);
     const s = await state();
     expect(s.cover && s.pattern).toBe(true);
+    // Photographed scans (grass, concrete, asphalt, dirt and the rest), with their bumps for the light
+    expect(s.layers).toBe(13);
+    expect(s.bumps).toBe(true);
     // The stub photo is a lawn with a few roofs on it
     expect(s.grassShare).toBeGreaterThan(0.6);
+    // (in the Map panel, with the rest of how the map looks)
+    await page.getByRole("button", { name: "Map settings" }).click();
     const toggle = page.getByLabel("Ground texture");
     await expect(toggle).toBeChecked();
     await toggle.uncheck();

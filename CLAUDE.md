@@ -36,7 +36,8 @@ Every change is tested, **once** in full: by CI on its pull request. Don't repea
 - **While working and before pushing:** `npm run typecheck`, `npm run build`, and the spec files
   for the areas you changed (`npx playwright test tests/e2e/<area>.spec.ts`, see the table
   below). Not the whole suite: CI runs that.
-- **The pull request's CI run is the gate:** the full suite (`npm run check`) runs there. If it
+- **The pull request's CI run is the gate:** the full suite runs there (typecheck, build and the
+  end-to-end suite split eight ways, one browser per runner: drawing 3D in software is slow). If it
   fails, fix it and push; re-run locally only the failing spec files, never everything again.
 - **Never merge with a failing CI run.** If a test fails, fix the app, not the test. Change a
   test only when the intended behaviour changed, and say so in the commit message.
@@ -69,12 +70,12 @@ Useful commands:
 | `smoke.spec.ts` | App loads, onboarding, steps, 2D/3D/camera-wall views, tool and view shortcuts |
 | `import-site.spec.ts` | Address search, drawing or moving the area, building review, auto-aligning outlines to the photo + manual nudge, imagery + elevation + building import, re-import merge |
 | `plan-editing.spec.ts` | Placing every item type (top-down and tilted) at real size, vehicle types (all facing the same way, resized as a whole), dragging items, building corner/edge/height/rotate handles, unselected buildings pan instead of moving, undo/redo, duplicate, nudge, delete + Undo toast, map-style panning, wheel zoom never spins a turned view, vehicles shown as their real 3D model (length, paint) |
-| `camera.spec.ts` | Aim handle sets rotation and tilt, field-of-view and range handles, dragging a camera onto a wall mounts it, lens/mount/resolution presets, DORI distances, wall mounting, building rotation |
+| `camera.spec.ts` | Mounting advice (too high or steep for faces, doorbell height, tilted to the ground, facing a low sun; pure logic) and its one-click fix, aim handle sets rotation and tilt, field-of-view and range handles, dragging a camera onto a wall mounts it, lens/mount/resolution presets, DORI distances, wall mounting, building rotation |
 | `terrain.spec.ts` | Contours off by default and toggleable; sculpted terrain not overwritten by elevation; the brush works as fast at a low frame rate; Woods brush plants/clears trees, with Undo |
 | `roof-trace.spec.ts` | Click a roof on the satellite image to trace a building |
 | `persistence.spec.ts` | IndexedDB autosave restore, Save → New → Open round trip, Recent plans (New keeps the plan, Undo, reopen, delete, duplicate) |
-| `views-and-report.spec.ts` | 3D render, camera preview, trees in front of the house see-through (but not the selected one), 3D lighting (no fog, full-site shadows), solid roofs with photo roofs as an option + roof picker, walls with siding/windows and doors at marked door spots, camera wall tiles, PDF report contents (schedule, parts list, coverage checklist), camera list CSV |
-| `workflow.spec.ts` | Step-driven side panel + Next, selection action bar, scale bar accuracy, zoom to fit/selection, auto-zoom + north arrow after import, shortcuts dialog, 3D snapshot menu, bigger handles on touch screens, picking from a side list brings the item into view |
+| `views-and-report.spec.ts` | 3D render, camera preview, trees are real grown models (species, New shape), your house's photographed siding and roofing (picked in its panel) with real windows, trees in front of the house see-through (but not the selected one), 3D lighting (no fog, full-site shadows), solid roofs with photo roofs as an option + roof picker, walls with siding/windows and doors at marked door spots, camera wall tiles, PDF report contents (schedule, parts list, coverage checklist), camera list CSV |
+| `workflow.spec.ts` | Step-driven side panel + Next, the Map panel (sun, ground texture, roofs, elevation), Go to (Ctrl+K, /, the menu), selection action bar, scale bar accuracy, zoom to fit/selection, auto-zoom + north arrow after import, shortcuts dialog, 3D snapshot menu, bigger handles on touch screens, picking from a side list brings the item into view |
 | `protect.spec.ts` | Marking spots to protect, checklist + score, blocked views, aim at a spot/target, outcome presets, blind-spot overlay, camera onto a building mounts on its wall, Suggest cameras (+ undo), Fix a spot (aim + zoom the best camera, or turn an idle one), spots renamed for their kind, buildings in the camera plan, open-sided buildings don't block, drawing porch/carport parts of a house (cameras see under them, Esc, remove one), night/infrared check |
 | `coverage.spec.ts` | Coverage math: DORI level, field of view, range, under-camera blind spot, walls and trees blocking, best camera per spot, blind-spot grid, wide-lens curve (pure logic) |
 | `report.spec.ts` | Report HTML sections and escaping, parts list grouping, CSV escaping, compass directions, recorder storage estimate (pure logic) |
@@ -83,19 +84,23 @@ Useful commands:
 | `geometry.spec.ts` | Plan geometry helpers such as clipping footprints to the site; wall cameras stay outside L-shaped houses, walls left around porch/carport parts, windows and doors (automatic layout, a door replaces the window it overlaps) (pure logic) |
 | `buildings3d.spec.ts` | 3D roofs: roof choice, gable/hip/flat geometry, photo texture coordinates, exact wall height, facade window bays, doors on walls, light soffits under eaves, open-sided buildings (porch, carport), houses with porch/carport parts (no walls there, posts, walls face out) (pure logic) |
 | `items.spec.ts` | New items at real-world size for any map scale, the 3D car exactly its stated length, old-save migration (pure logic) |
-| `pov.spec.ts` | Looking through a camera: Enter/Look through, drag to aim, scroll to zoom the lens, arrows/thumbnails/Tour switch cameras, Esc back, Night (infrared) view, the picture fills the window with Settings beside it, closing with its X/tabs/steps; camera pictures rendered from the 3D scene |
+| `pov.spec.ts` | Looking through a camera: Enter/Look through, drag to aim, scroll to zoom the lens, arrows/thumbnails/Tour switch cameras, Esc back, Night (infrared) view, the picture fills the window with Settings beside it, closing with its X/tabs/steps; a photographed sky by day, none at night; camera pictures rendered from the 3D scene |
 | `cabling.spec.ts` | Recorder and cable runs: run lengths, 300 ft limit, recorder size (pure logic); placing/moving the recorder, cable runs on the map, totals in the Report step and PDF |
 | `detect.spec.ts` | Finding tree crowns and parked cars on an aerial photo, ignoring lawns and shadows; a hand-labelled real satellite photo of a parking lot (`tests/fixtures/aerial`) (pure logic) |
 | `house-editing.spec.ts` | Hands-on editing of a porch house (mouse and keyboard, checked on screen): the picked door's dot on the door, windows dragged up the wall and the bottom square for the sill, locked houses still edit their windows/porches but don't move, copy/paste windows (Ctrl+C/V) and porches (right-click), steps from a railing's right-click, menus stay on screen, cameras under porches and carports, floor height (crawl space), a patio's handles on the patio |
-| `ground.spec.ts` | Ground texture over the photo: lawn, concrete, asphalt, soil and pools told apart by color and graininess, shadows filled from around them, a real parking-lot photo (pure logic); the texture is on after an import, the Ground texture switch; painting the ground (dabs, solid fast strokes, Shift takes it off, Undo, kept after a reload) |
-| `paving.spec.ts` | Driveways, walkways and patios: draped on sloping ground, cut to the terrain grid, a drawn driveway becomes the spot to protect (pure logic); bendable paths (even width, smooth, square ends) (pure logic); placing one with W, surface/kind, bending it, its width, switching to a free shape |
+| `ground.spec.ts` | Ground texture over the photo: lawn, concrete, asphalt, soil and pools told apart by color and graininess, shadows filled from around them, a real parking-lot photo (pure logic); the photographed scans are on after an import, the Ground texture switch; grass blades on the lawn in a camera's picture (off with the switch and without a graphics card); painting the ground (dabs, solid fast strokes, Shift takes it off, Undo, kept after a reload) |
+| `paving.spec.ts` | Driveways, walkways and patios: draped on sloping ground, cut to the terrain grid, a drawn driveway becomes the spot to protect (pure logic); bendable paths (even width, smooth, square ends) (pure logic); placing one with W (photographed asphalt), surface/kind, bending it, its width, switching to a free shape; a pool (water reflecting the sky) |
+| `fences.spec.ts` | Fences and walls: privacy fences, walls and hedges block views below their top, rails and chain link don't, a camera above a fence sees over it (pure logic); placing one with E, its 3D model, its kind (privacy, rail, chain link, wall, hedge) and height |
+| `lidar.spec.ts` | Trees measured from the air (USGS LiDAR): reading a survey tile, finding each tree's spot, height and crown, none on roofs, power lines left out, which tiles to read (pure logic); the import brings measured trees in at real height in place of the photo's, re-import replaces them; no survey or an unreadable one keeps the photo's trees |
+| `mobile.spec.ts` | Phones: the map fills the screen, the steps a bottom sheet (small at first, big step buttons, its handle's three heights, a sliver of map always above it), a placed camera's panel in the sheet and the camera brought into view above it, no floating camera window; computers keep the side panel |
 
 When you add a feature in a new area, add a new spec file and a row to this table.
 
 ## How the tests work
 
 - `tests/e2e/fixtures.ts` **stubs all network traffic.** Tiles, geocoding, Overpass, USA
-  Structures and elevation return fixed local data. So tests are fast, deterministic and
+  Structures and elevation return fixed local data; the list of USGS LiDAR surveys is empty unless a
+  test calls `withLidar` (a made-up survey from `tests/fixtures/lidar`). So tests are fast, deterministic and
   offline, and they never call real map services. If you add a new external service, stub it
   there (anything not stubbed is aborted).
 - The `test` fixture starts each test with empty storage and fails the test on any uncaught
@@ -112,6 +117,7 @@ When you add a feature in a new area, add a new spec file and a row to this tabl
 
 ## Design direction
 
+`docs/GLIDELINE-PORT.md` is the plan for bringing GlideLine's gains over, phase by phase.
 `docs/REDESIGN.md` holds the research-based UX plan, organized in phases. Read it before UI work, and
 keep it updated as phases ship.
 
@@ -130,6 +136,9 @@ keep it updated as phases ship.
   the "Generic passenger car pack" by Comrade1280, CC BY 4.0, credited in the shortcuts dialog;
   the body texture's alpha marks the paint). `src/three/vehicleModels.ts` loads them on demand;
   the generated car in `src/three/models.ts` stands in until one has loaded (and in node tests).
+- Trees measured from the air: `public/lidar-index.json` lists which USGS 3DEP LiDAR surveys cover
+  where (refresh it with `node scripts/lidar-index.mjs`); the import reads the newest survey's tiles
+  straight from AWS (`src/lib/geo/lidarFetch.ts`, decoded with `laz-perf` in workers).
 - Real camera models live in `public/cameras.json` (a copy is built in from `src/data/cameras.json`;
   `src/lib/cameraCatalog.ts` loads the site's copy at start-up). The UniFi entries are refreshed
   weekly by `.github/workflows/update-cameras.yml` (`scripts/update-camera-catalog.mjs`); edit the

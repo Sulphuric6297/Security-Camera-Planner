@@ -10,7 +10,8 @@ import { FACADE_BAY_FT, FACADE_STOREY_FT, applyPhotoUVs, orientedRect, buildFaca
 import { attachEdge, clipToPart, snapPartToWalls, enclosedWalls, hasRailing, insetParts, openPartPosts, openPartsOf, partEntries, partRoof, partSides } from "../lib/openParts";
 import { getEdgeOutwardNormal, pointInPolygonXY } from "../lib/geometry";
 import type { Opening, OpenPart } from "../types";
-import { isDoor, openingPlace, storiesOf, wallPieces } from "../lib/openings";
+import { autoOpenings, isDoor, openingPlace, storiesOf, wallPieces } from "../lib/openings";
+import { ROOFING_SCAN, ROOF_SHADE, SIDING_SCAN, surface } from "./buildingLook";
 
 export type RoofPhoto = { texture: THREE.Texture; rect: PhotoRect } | null;
 
@@ -88,7 +89,8 @@ const openingMat = (key: string, make: () => THREE.MeshStandardMaterial) => {
   if (!openingMats[key]) { openingMats[key] = make(); openingMats[key].userData.shared = true; }
   return openingMats[key];
 };
-const glassMat = () => openingMat("glass", () => new THREE.MeshStandardMaterial({ color: "#26323e", roughness: 0.15, metalness: 0.6, envMapIntensity: 1.4 }));
+// (glass reflecting the sky over a dim room behind it, as a window looks by day)
+const glassMat = () => openingMat("glass", () => new THREE.MeshStandardMaterial({ color: "#4a5866", roughness: 0.06, metalness: 0.92, envMapIntensity: 2.6 }));
 const trimMat = () => openingMat("trim", () => new THREE.MeshStandardMaterial({ color: "#f6f5f1", roughness: 0.7 }));
 
 /**
@@ -420,6 +422,36 @@ const openPartModel = (outline: Q[], part: OpenPart, wallHeight: number, upf: nu
  * Model in plan units, positioned at the building (base at `baseHeight`). Children carry
  * `userData.itemId` for picking; the roof is named "building-roof".
  */
+/** Siding that takes the building's color (wood, stucco, metal); brick and stone keep their own. */
+const PAINTED_SIDING = new Set(["lap", "board", "stucco", "metal"]);
+
+/**
+ * Texture coordinates in feet on each face, laid along it: across level (along a roof's eave, a
+ * gable's foot) and up it (up the slope, up the wall), so shingles and siding run as they do.
+ */
+export const faceUVs = (geo: THREE.BufferGeometry, upf: number) => {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.getAttribute("position") as THREE.BufferAttribute;
+  const uv = new Float32Array(pos.count * 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), bi = new THREE.Vector3(), p = new THREE.Vector3();
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); c.fromBufferAttribute(pos, i + 2);
+    n.subVectors(b, a).cross(c.clone().sub(a)).normalize();
+    // (level along the face; a flat face: along x)
+    t.crossVectors(up, n);
+    if (t.lengthSq() < 1e-6) t.set(1, 0, 0); else t.normalize();
+    bi.crossVectors(n, t).normalize();
+    if (bi.y < 0) bi.negate();
+    for (let k = 0; k < 3; k++) {
+      p.fromBufferAttribute(pos, i + k);
+      uv[(i + k) * 2] = p.dot(t) / upf;
+      uv[(i + k) * 2 + 1] = p.dot(bi) / upf;
+    }
+  }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return g;
+};
+
 export const createBuildingModel = (
   b: BuildingItem,
   baseHeight: number,
@@ -444,9 +476,19 @@ export const createBuildingModel = (
       ? buildFacadeWallPieces(enclosedWalls(pts, openParts), wallHeight, upf)
       : buildFacadeWalls(pts, wallHeight, upf);
   if (!b.openSides) shadeWalls(wallGeo, wallHeight);
-  const walls = new THREE.Mesh(wallGeo, b.openSides
-    ? new THREE.MeshStandardMaterial({ color: mix(b.color, "#f3f1ec", 0.6), roughness: 0.85, metalness: 0 })
-    : new THREE.MeshStandardMaterial({ color: b.color, map: getFacadeTexture(!b.openings), roughness: 0.92, metalness: 0, vertexColors: true }));
+  // Your own buildings: photographed siding (in its color where siding is painted) and real windows
+  // (the automatic layout where none were placed). Neighbors' keep the light painted facade.
+  const mine = b.mine ?? !b.importSource;
+  const sidingScan = SIDING_SCAN[b.siding ?? "lap"];
+  const sidingColor = PAINTED_SIDING.has(b.siding ?? "lap") ? b.color : undefined;
+  let wallMat: THREE.Material;
+  if (b.openSides) wallMat = new THREE.MeshStandardMaterial({ color: mix(b.color, "#f3f1ec", 0.6), roughness: 0.85, metalness: 0 });
+  else if (mine) {
+    const m = surface(sidingScan, sidingColor, false, 1, [FACADE_BAY_FT, FACADE_STOREY_FT]);
+    if (!m.vertexColors) { m.vertexColors = true; m.needsUpdate = true; }
+    wallMat = m;
+  } else wallMat = new THREE.MeshStandardMaterial({ color: b.color, map: getFacadeTexture(!b.openings), roughness: 0.92, metalness: 0, vertexColors: true });
+  const walls = new THREE.Mesh(wallGeo, wallMat);
   walls.name = "building-walls";
   walls.castShadow = true;
   walls.receiveShadow = true;
@@ -477,14 +519,20 @@ export const createBuildingModel = (
 
   // Windows and doors the user placed (then the walls are plain siding), or a door at each marked
   // door spot on the automatic walls
-  if (!b.openSides && b.openings) {
+  const doorAt = (opts.doors ?? []).map(d => ({ x: d.x, y: d.y }));
+  const openings = b.openings ?? (mine && !b.openSides ? autoOpenings(pts, wallHeight, upf, doorAt) : undefined);
+  if (!b.openSides && openings) {
     const pieces = wallPieces(pts, insetParts(pts, partList));
-    b.openings.forEach(o => {
+    openings.forEach(o => {
       const place = openingPlace(pts, o, pieces);
       // No steps where a porch or deck is in front of the door
       const front = place ? { x: place.x + place.normal.x * 1.5 * upf, y: place.y + place.normal.y * 1.5 * upf } : null;
       const porch = !!front && partList.some(p => p.floor > 0.2 * upf && pointInPolygonXY(front, p.pts));
-      if (place) group.add(createOpening(o, place, upf, b.color, !porch));
+      if (!place) return;
+      const g = createOpening(o, place, upf, b.color, !porch);
+      // (a door the automatic layout put at a marked door spot)
+      if (!b.openings && isDoor(o.kind)) g.name = "building-door";
+      group.add(g);
     });
   } else if (!b.openSides) (opts.doors ?? []).forEach(d => group.add(createDoor(d, upf)));
   // The foundation below the first floor (a crawl space or a raised floor shows more of it)
@@ -514,20 +562,25 @@ export const createBuildingModel = (
   });
   const photo = opts.photo ?? null;
   if (photo) applyPhotoUVs(parts.roof, { x: b.x, y: b.y, rotation: b.rotation }, photo.rect);
+  // Without the photo on it, your own roof is photographed roofing laid along its slopes
+  const roofScan = !photo && mine && kind !== "flat" ? ROOFING_SCAN[b.roofing ?? "shingles"] : null;
+  if (roofScan) parts.roof = faceUVs(parts.roof, upf);
   // Roofs clearly darker than the walls, so the roof shape reads from above.
   const roofColor = photo ? new THREE.Color(0xffffff) : kind === "flat" ? mix(b.color, "#5f6670", 0.75) : mix(b.color, "#2c323b", 0.85);
   // Which side of the roof faces the sky: that side gets the roof color, the underside (the soffit
   // under the eaves, seen from cameras on the walls) is light trim, not the dark roof color.
   const upSide = roofFacesUp(parts.roof) ? THREE.FrontSide : THREE.BackSide;
-  const roof = new THREE.Mesh(parts.roof, new THREE.MeshStandardMaterial({
-    color: roofColor,
-    map: photo?.texture ?? null,
-    roughness: 0.85,
-    metalness: 0,
-    side: upSide,
-    polygonOffset: kind === "flat",
-    polygonOffsetFactor: -1
-  }));
+  const roof = new THREE.Mesh(parts.roof, roofScan
+    ? surface(roofScan, b.roofColor, false, b.roofColor ? ROOF_SHADE : 1, [1, 1], upSide)
+    : new THREE.MeshStandardMaterial({
+      color: roofColor,
+      map: photo?.texture ?? null,
+      roughness: 0.85,
+      metalness: 0,
+      side: upSide,
+      polygonOffset: kind === "flat",
+      polygonOffsetFactor: -1
+    }));
   const soffit = new THREE.Mesh(parts.roof, new THREE.MeshStandardMaterial({
     color: mix(b.color, "#f1ede6", 0.55),
     roughness: 0.9,
@@ -541,13 +594,15 @@ export const createBuildingModel = (
   roof.name = "building-roof";
   roof.userData.itemId = b.id;
   roof.userData.roofKind = kind;
+  roof.userData.photo = !!photo;
+  roof.userData.roofing = roofScan;
   roof.castShadow = kind !== "flat";
   roof.receiveShadow = true;
   group.add(roof);
   soffit.position.copy(roof.position);
   group.add(soffit);
   if (parts.gables) {
-    const gables = new THREE.Mesh(parts.gables, new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.92, side: THREE.DoubleSide }));
+    const gables = new THREE.Mesh(mine ? faceUVs(parts.gables, upf) : parts.gables, mine ? surface(sidingScan, sidingColor, true) : new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.92, side: THREE.DoubleSide }));
     gables.userData.itemId = b.id;
     gables.castShadow = true;
     roof.add(gables);

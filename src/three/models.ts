@@ -18,9 +18,6 @@ export const resolveVehicleType = (item: ParkingItem): ParkingItem['vehicleType'
 export const getCarSignature = (item: ParkingItem) =>
   `${item.width}|${item.height}|${item.vehicleHeight ?? 5}|${resolveVehicleType(item)}|${item.color}`;
 
-export const getTreeSignature = (item: TreeItem) =>
-  `${item.radius}|${item.height ?? 30}|${item.width ?? 1}|${item.treeType ?? 'deciduous'}|${item.color}`;
-
 export const getItemTypeLabel = (type: CanvasItem["type"], plural = false) => {
   if (type === "parking") return plural ? "Vehicles" : "Vehicle";
   if (type === "camera") return plural ? "Cameras" : "Camera";
@@ -490,7 +487,7 @@ const coniferSkirtMesh = (tiers: { y: number; r: number; h: number }[], color: T
   return mesh;
 };
 
-export const create3dTree = (item: TreeItem): THREE.Group => {
+export const createClassicTree = (item: TreeItem): THREE.Group => {
   const group = new THREE.Group();
   const treeHeight = item.height ?? 30;
   const widthMultiplier = item.width ?? 1;

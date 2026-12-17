@@ -29,7 +29,18 @@ import { isOwnBuilding, scaledVehicle } from "../lib/items";
 import { pathPointAt, pavingFromPath } from "../lib/pavingPath";
 import { isDoor, openingPlace, snapToWall, wallPieces } from "../lib/openings";
 import { hasRailing, insetParts, movePartEdge, nearestEdge, nearestSide, openPartEdges, openPartsOf, partEntries, partFromCorners, partRoof, partSides } from "../lib/openParts";
-import { create3dCar, create3dTree, getCarSignature, getTreeSignature, resolveVehicleType } from "../three/models";
+import { create3dCar, getCarSignature, resolveVehicleType } from "../three/models";
+import { create3dTree, getTreeSignature } from "../three/trees";
+import { ezLoaded, ezReady, leafThin } from "../three/ezShapes";
+import { PhotoSky } from "../three/photoSky";
+import { groundShader } from "../three/groundDetail";
+import { fadeStep } from "../lib/fade";
+import { setWaterSky, waterUniforms } from "../three/water";
+import { softenShadows } from "../three/softShadows";
+import { Forest, TREES_SEEN, TREES_SHADOW, forestDetail, type TreeSpot } from "../three/treeKit";
+import { onPartLoaded } from "../three/fences";
+import { Grass, type GrassQuality } from "../three/grass";
+import { grassMaps, grassTerrain } from "./grassMaps";
 import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/buildingMesh";
 import { doorsOnWalls } from "../three/buildings";
 import { createCameraModel } from "../three/cameraModel";
@@ -53,6 +64,12 @@ const DEFAULT_TILT = 52 * DEG;
 const MAX_TILT = 74 * DEG;
 const SELECT = 0x10b981;
 const SKY_HAZE = "#d6e2ea";
+/** How wide shadows' soft edges are, in texels of the shadow picture (three/softShadows). */
+const SHADOW_SOFT = 3;
+/** How much the sky itself lights things, once its photo is in (its picture as the environment:
+ * blue from above, the ground's color from below). A studio's even light, before it, lit every
+ * side as brightly and washed the shade out of light surfaces. */
+const SKY_FILL = 0.55;
 
 type Drag = { move: (e: PointerEvent) => void; end: (e: PointerEvent) => void };
 type Handle = {
@@ -167,6 +184,29 @@ export class SiteView {
   private povCam = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, 20000);
   private povId: string | null = null;
   private skyDome: THREE.Mesh;
+  /** The photographed sky for camera views (the gradient dome stands in while it loads and at night). */
+  private photoSky = new PhotoSky(typeof window !== "undefined" && window.innerWidth * (window.devicePixelRatio || 1) > 1400, () => {
+    const m = this.photoSky.mesh;
+    if (m && !m.parent) this.scene.add(m);
+    this.skyEnvKey = "";
+    this.updateSkyEnv();
+    this.invalidate(true);
+  });
+  /** Grass blades on the lawns near the eye (three/grass, in feet: its group is scaled to plan units). */
+  private grass = new Grass();
+  /** Grass detail: as set, or automatic (off without a graphics card, where each blade is the processor's work). */
+  private grassSetting: GrassQuality | "auto" = "auto";
+  private software = false;
+  private grassKey = "";
+  private grassTerrainRef: unknown = null;
+  /** The sky's light (its photo as an environment map), made again when the sun moves. */
+  private skyEnv: THREE.WebGLRenderTarget | null = null;
+  private skyEnvKey = "";
+  /** Whether the last camera picture had the photographed sky (for tests). */
+  private skyShown = false;
+  photoSkyShown() { return this.skyShown; }
+  /** Toward the sun (its real height: below the horizon at night). */
+  private skyDir = new THREE.Vector3(-0.45, 1, 0.55).normalize();
   private horizon: THREE.Mesh;
   private povRect = { x: 0, y: 0, width: 1, height: 1 };
   private povInset = 0;
@@ -183,6 +223,8 @@ export class SiteView {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // (soft shadow edges with no checkerboard, the same on every device: GlideLine's filter)
+    softenShadows(typeof window !== "undefined" && Math.min(window.innerWidth, window.innerHeight) < 600);
     this.renderer.shadowMap.autoUpdate = false;
     const canvas = this.renderer.domElement;
     canvas.style.position = "absolute";
@@ -260,11 +302,17 @@ export class SiteView {
     this.scene.add(this.irLight, this.irLight.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.radius = SHADOW_SOFT;
+    this.sun.shadow.camera.layers.enable(TREES_SHADOW);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
 
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.5, 20000);
+    // (instanced trees and bushes draw on their own layers: seen, and casting the sun's shadows)
+    this.camera.layers.enable(TREES_SEEN);
+    this.povCam.layers.enable(TREES_SEEN);
+    this.raycaster.layers.enable(TREES_SEEN);
     this.controls = new CameraControls(this.camera, canvas);
     const c = this.controls;
     // Start looking straight down, north up.
@@ -288,7 +336,25 @@ export class SiteView {
     c.addEventListener("rest", () => { this.posePinned = false; });
 
     this.ground = new Ground(this.renderer, () => this.invalidate(true));
-    this.scene.add(this.ground.group, this.itemsGroup, this.coverageGroup, this.fx, this.horizon, this.skyDome);
+    this.scene.add(this.ground.group, this.itemsGroup, this.coverageGroup, this.fx, this.horizon, this.skyDome, this.grass.group);
+    // (software rendering, as in a machine without a graphics card: grass starts off)
+    try {
+      const gl = this.renderer.getContext();
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+      this.software = /swiftshader|llvmpipe|software|basic render/i.test(name);
+    } catch { this.software = false; }
+    // (without a graphics card, as GlideLine does: fewer trees in full detail, lighter far ones,
+    // and no melting between versions, which draws a tree twice)
+    if (this.software) {
+      // (and the ground's own far-off grain and patches left out of its shader: never used where
+      // grass and the photo cover it, and slow to build and draw in software)
+      groundShader.card = false;
+      forestDetail.nearFt = 70;
+      forestDetail.melt = false;
+      leafThin.mid = [6, 2.3];
+      leafThin.far = [26, 4.6];
+    }
 
     const brushGeo = new THREE.BufferGeometry();
     brushGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(72 * 3), 3));
@@ -319,6 +385,18 @@ export class SiteView {
       this.invalidate(true);
     }));
 
+    // A wall's or roof's photographed scan came in: draw again with it
+    this.disposers.push(onPartLoaded(() => { this.shadowsDirty = true; this.invalidate(true); }));
+    // The tree grower loaded: grow the real trees in place of the hand-built ones standing in
+    let live = true;
+    this.disposers.push(() => { live = false; });
+    void ezReady.then(() => {
+      if (!live || !this.doc) return;
+      this.syncItems(null);
+      this.shadowsDirty = true;
+      this.invalidate(true);
+    }).catch(() => {});
+
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
     this.resize();
@@ -335,6 +413,7 @@ export class SiteView {
       this.heightsVersion++;
     }
     const groundChanged = this.ground.update(doc);
+    if (prev && prev.items !== doc.items) this.itemsChangedAt = performance.now();
     this.syncItems(prev);
     this.syncCoverage();
     this.syncBlindSpots();
@@ -448,20 +527,29 @@ export class SiteView {
 
   /** Brings an item into view if it is off screen (or under the panel on the right): pans to it,
    * and zooms out only if it is too big to fit. */
-  reveal(id: string, rightInset = 0) {
+  /** Brings an item into view if it's off screen or under a panel: `rightInset` px of the view on
+   * the right, `bottomInset` px at the bottom (a phone's bottom sheet and its tool bar) are hidden. */
+  reveal(id: string, rightInset = 0, bottomInset = 0) {
     const doc = this.doc;
     const b = this.itemBounds(id);
     if (!doc || !b) return;
     const box = this.screenBox(id);
     const m = 24;
-    const visibleW = this.size.width - rightInset;
-    if (box && box.x >= m && box.y >= m && box.x + box.width <= visibleW - m && box.y + box.height <= this.size.height - m) return;
-    if (box && (box.width > visibleW - 2 * m || box.height > this.size.height - 2 * m)) {
+    const visibleW = this.size.width - rightInset, visibleH = this.size.height - bottomInset;
+    if (box && box.x >= m && box.y >= m && box.x + box.width <= visibleW - m && box.y + box.height <= visibleH - m) return;
+    if (box && !bottomInset && (box.width > visibleW - 2 * m || box.height > visibleH - 2 * m)) {
       this.fitBounds(b, { margin: 1.3 });
       return;
     }
-    const cx = (b.minX + b.maxX) / 2;
-    const cy = (b.minY + b.maxY) / 2;
+    let cx = (b.minX + b.maxX) / 2;
+    let cy = (b.minY + b.maxY) / 2;
+    // (above a bottom panel: the middle of what's left of the view, not of all of it)
+    if (bottomInset) {
+      const r = this.container.getBoundingClientRect();
+      const mid = this.toPlan(r.left + this.size.width / 2, r.top + this.size.height / 2);
+      const low = this.toPlan(r.left + this.size.width / 2, r.top + this.size.height / 2 + bottomInset / 2);
+      if (mid && low) { cx += low.x - mid.x; cy += low.y - mid.y; }
+    }
     void this.controls.moveTo(cx, heightAt(doc.heights, doc.gridSize, cx, cy), cy, true);
     this.invalidate();
   }
@@ -656,6 +744,9 @@ export class SiteView {
         mesh.userData.solidMat = mesh.material;
         const fade = (m: THREE.Material) => {
           const c = m.clone();
+          // (a tree's shader tweaks aren't copied by clone: photographed leaves keep their tint)
+          c.onBeforeCompile = m.onBeforeCompile;
+          c.customProgramCacheKey = m.customProgramCacheKey;
           c.userData = { ...c.userData, shared: false };
           c.transparent = true;
           c.depthWrite = false;
@@ -672,7 +763,6 @@ export class SiteView {
   /** Ease every tree toward its target opacity (about a quarter second); true while any is moving. */
   private stepTreeFades(dt: number) {
     let moving = false;
-    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 12);
     for (const [obj, f] of this.treeFade) {
       if (!obj.parent) { this.treeFade.delete(obj); continue; }
       if (Math.abs(f.cur - f.target) < 0.01) {
@@ -680,7 +770,8 @@ export class SiteView {
         if (f.target >= 0.999) this.treeFade.delete(obj);
         continue;
       }
-      f.cur += (f.target - f.cur) * k;
+      // (by the time that really passed: see lib/fade)
+      f.cur = fadeStep(f.cur, f.target, dt);
       this.applyTreeOpacity(obj, f.cur);
       moving = true;
     }
@@ -809,6 +900,7 @@ export class SiteView {
     const env = this.scene.environment;
     const sunI = this.sun.intensity, hemiI = this.hemi.intensity;
     if (night) {
+      this.skyShown = false;
       // Dark night; the camera's infrared lamp lights what is in front of it, fading with distance.
       const reach = (cam.irRangeFt ?? DEFAULT_IR_RANGE_FT) * upf;
       this.scene.background = new THREE.Color(0x050608);
@@ -825,9 +917,19 @@ export class SiteView {
       this.irLight.decay = 1;
       this.irLight.intensity = 2.2 * reach;
     } else {
-      this.scene.background = new THREE.Color(SKY_HAZE);
-      this.scene.fog = new THREE.Fog(SKY_HAZE, Math.max(cam.range * 1.5, span * 0.8), Math.max(cam.range * 6, span * 5));
-      this.skyDome.visible = true;
+      // The photographed sky for this sun (the gradient dome till it has come); the land far off
+      // melts into the color just over its horizon
+      this.photoSky.update(this.skyDir);
+      const photo = this.photoSky.ready() ? this.photoSky.mesh : null;
+      this.skyShown = !!photo;
+      const haze = photo && this.photoSky.horizon ? this.photoSky.horizon : new THREE.Color(SKY_HAZE);
+      this.scene.background = haze;
+      this.scene.fog = new THREE.Fog(haze, Math.max(cam.range * 1.5, span * 0.8), Math.max(cam.range * 6, span * 5));
+      if (photo) {
+        photo.visible = true;
+        photo.position.copy(eye);
+        photo.scale.setScalar(c.far * 0.9);
+      } else this.skyDome.visible = true;
     }
     this.horizon.visible = true;
     this.skyDome.position.copy(eye);
@@ -837,8 +939,12 @@ export class SiteView {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowsDirty = false;
     }
-    // A camera's picture is from near the ground: the ground texture shows
+    // A camera's picture is from near the ground: the ground texture and the grass show
     this.ground.detailActive(true);
+    this.updateGrass(eye);
+    this.updateForests(eye);
+    this.batchTrees(true);
+    this.treeBatch?.forest?.update(eye);
     const k = lensBarrel(hFov);
     if (k > 0.005) {
       // Wide lenses bend straight lines (barrel distortion): draw the picture off screen, then bend it.
@@ -867,6 +973,8 @@ export class SiteView {
     this.renderer.setViewport(0, 0, this.size.width, this.size.height);
     this.horizon.visible = false;
     this.skyDome.visible = false;
+    if (this.photoSky.mesh) this.photoSky.mesh.visible = false;
+    this.batchTrees(false);
     this.scene.fog = null;
     if (night) {
       this.irLight.intensity = 0;
@@ -920,6 +1028,11 @@ export class SiteView {
     this.disposers.forEach(d => d());
     this.endDragListeners?.();
     this.controls.dispose();
+    clearTimeout(this.batchTimer);
+    if (this.treeBatch?.forest) this.treeBatch.forest.dispose();
+    this.photoSky.dispose();
+    this.skyEnv?.dispose();
+    this.grass.dispose();
     this.ground.dispose();
     disposeObjectDeep(this.scene);
     this.env.dispose();
@@ -976,6 +1089,8 @@ export class SiteView {
     this.fadeTreesInTheWay();
     // Ground texture only when close enough to see it (within about 250 ft of what you look at)
     this.ground.detailActive(dist < 250 * this.upf());
+    this.updateGrass(this.camera.position);
+    this.updateForests(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     this.layout();
     const info = this.viewInfo();
@@ -1022,11 +1137,17 @@ export class SiteView {
     // Below the horizon it stays low and dim (dusk), never lighting from underground.
     let dir = new THREE.Vector3(-0.45, 1, 0.55).normalize();
     let strength = 1;
+    this.skyDir.copy(dir);
     if (doc.sun) {
       const az = doc.sun.azimuth * DEG, alt = Math.max(4, doc.sun.altitude) * DEG;
       dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+      const real = doc.sun.altitude * DEG;
+      this.skyDir.set(Math.sin(az) * Math.cos(real), Math.sin(real), -Math.cos(az) * Math.cos(real));
       strength = doc.sun.altitude <= 0 ? 0.08 : Math.min(1, 0.35 + doc.sun.altitude / 25);
     }
+    // (the sky's photo for this sun: it lights the scene too, see updateSkyEnv)
+    this.photoSky.update(this.skyDir);
+    this.updateSkyEnv();
     this.sun.intensity = SUN_INTENSITY * strength;
     this.hemi.intensity = HEMI_INTENSITY * (0.45 + 0.55 * Math.min(1, strength * 1.2));
     this.sun.position.copy(center).add(dir.multiplyScalar(span * 1.5));
@@ -1117,6 +1238,163 @@ export class SiteView {
     return this.doc?.unitsPerFoot ?? 1;
   }
 
+  /**
+   * The photographed sky as the scene's light from all round (an environment map): the sky's blue
+   * from above, the ground's color from below. Till the photo is in (and at night) the studio
+   * light stays.
+   */
+  private updateSkyEnv() {
+    const ready = this.photoSky.ready();
+    const key = ready ? `${this.photoSky.name}|${this.photoSky.mesh!.rotation.y.toFixed(3)}|${this.photoTone().getHexString()}` : "";
+    if (key === this.skyEnvKey) return;
+    this.skyEnvKey = key;
+    if (!ready) {
+      this.scene.environment = this.env;
+      this.scene.environmentIntensity = 1;
+      setWaterSky(this.env);
+      return;
+    }
+    const scene = new THREE.Scene();
+    const sky = this.photoSky.mesh!;
+    const photo = new THREE.Mesh(sky.geometry, sky.material);
+    photo.rotation.copy(sky.rotation);
+    photo.scale.setScalar(900);
+    scene.add(photo);
+    // (the ground below the horizon: its own color, as it bounces the light back up)
+    const below = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.photoTone(), side: THREE.BackSide }));
+    scene.add(below);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const rt = pmrem.fromScene(scene, 0, 1, 3000);
+    pmrem.dispose();
+    below.geometry.dispose();
+    (below.material as THREE.Material).dispose();
+    this.skyEnv?.dispose();
+    this.skyEnv = rt;
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = SKY_FILL;
+    // (water mirrors the same sky, and glitters where the sun is)
+    setWaterSky(rt.texture);
+    waterUniforms.uSunDir.value.copy(this.skyDir);
+  }
+
+  /**
+   * Camera pictures draw the trees together, instanced by shape (GlideLine's placed-tree batch: a
+   * few dozen draws for hundreds of trees instead of one each), each exactly where and how it
+   * stands. Only for pictures: the map keeps each tree its own (picking, dragging, fading).
+   */
+  private treeBatch: { key: unknown[]; forest: Forest | null; hidden: THREE.Object3D[] } | null = null;
+  private itemsChangedAt = -Infinity;
+  private batchTimer: ReturnType<typeof setTimeout> | undefined;
+  private batchTrees(on: boolean) {
+    const doc = this.doc;
+    if (!doc) return;
+    const key = [doc.items, this.objects.size, ezLoaded(), this.heightsVersion];
+    if (!this.treeBatch || key.some((v, i) => v !== this.treeBatch!.key[i])) {
+      // (while trees are being planted, moved or painted, each draws itself: the batch is made
+      // again once the changes pause, not at every dab)
+      const since = performance.now() - this.itemsChangedAt;
+      if (on && since < 600) {
+        if (this.treeBatch) { for (const o of this.treeBatch.hidden) o.visible = true; if (this.treeBatch.forest) this.treeBatch.forest.group.visible = false; }
+        clearTimeout(this.batchTimer);
+        this.batchTimer = setTimeout(() => this.invalidate(), 650 - since);
+        return;
+      }
+      if (this.treeBatch?.forest) { this.treeBatch.forest.group.removeFromParent(); this.treeBatch.forest.dispose(); }
+      const spots: TreeSpot[] = [], hidden: THREE.Object3D[] = [];
+      for (const [, entry] of this.objects) {
+        entry.obj.traverse(o => {
+          const pool = o.userData.pool as { shape: TreeSpot["shape"]; variant: number; height: number } | undefined;
+          if (!pool || !(o as THREE.LOD).isLOD) return;
+          const near = (o as THREE.LOD).levels[0]?.object, leaves = near?.children[1] as THREE.Mesh | undefined;
+          if (!leaves) return;
+          leaves.updateWorldMatrix(true, false);
+          const at = new THREE.Vector3().setFromMatrixPosition(leaves.matrixWorld);
+          spots.push({ x: at.x, y: at.z, ground: at.y, height: pool.height, width: 0, shape: pool.shape, variant: pool.variant, tint: new THREE.Color(), turn: 0, lean: 0, matrix: leaves.matrixWorld.clone(), leaf: (leaves.material as THREE.MeshStandardMaterial).color.clone() });
+          hidden.push(o);
+        });
+      }
+      const forest = spots.length ? new Forest(spots) : null;
+      if (forest) {
+        forest.group.name = "tree-batch";
+        forest.group.visible = false;
+        this.scene.add(forest.group);
+      }
+      this.treeBatch = { key, forest, hidden };
+    }
+    const b = this.treeBatch;
+    if (!b.forest) return;
+    b.forest.group.visible = on;
+    for (const o of b.hidden) o.visible = !on;
+  }
+
+  /** Trees drawn together in the last camera picture (for tests). */
+  batchedTrees() {
+    return this.treeBatch?.forest?.counts().trees ?? 0;
+  }
+
+  /** Instanced trees and bushes (a hedge's): the ones near the eye in full detail, the rest lighter. */
+  private updateForests(eye: THREE.Vector3) {
+    const local = new THREE.Vector3();
+    this.itemsGroup.traverse(o => {
+      const f = o.userData.forest as Forest | undefined;
+      if (!f) return;
+      o.updateWorldMatrix(true, false);
+      f.update(o.worldToLocal(local.copy(eye)));
+    });
+  }
+
+  /** How much grass to draw now: as set, or automatically (none without a graphics card); none
+   * with the ground texture switched off. */
+  private grassQuality(): GrassQuality {
+    if (!this.doc?.groundDetail) return 0;
+    if (this.grassSetting !== "auto") return this.grassSetting;
+    return this.software ? 0 : 2;
+  }
+
+  /** Grass detail (0 off .. 3 dense, or automatic). For tests and settings. */
+  setGrass(quality: GrassQuality | "auto") {
+    this.grassSetting = quality;
+    this.invalidate();
+  }
+
+  /** Grass blades drawn in the last picture (for tests). */
+  grassBlades() {
+    return this.grass.blades;
+  }
+
+  /** The grass under an eye (world position): its maps brought up to date, moved under the eye. */
+  private updateGrass(eye: THREE.Vector3) {
+    const doc = this.doc;
+    const q = doc ? this.grassQuality() : 0;
+    this.grass.setQuality(q);
+    if (!doc || !q) { this.grass.group.visible = false; this.grass.blades = 0; return; }
+    const upf = doc.unitsPerFoot || 1;
+    const cover = this.ground.detail.coverMap.value as THREE.DataTexture | null;
+    const key = [doc.items, doc.groundPaint, cover?.uuid, doc.canvas.width, doc.canvas.height, upf, JSON.stringify(doc.background.rect)];
+    if (key.some((v, i) => v !== (this.grassKeyParts[i] ?? null))) {
+      this.grassKeyParts = key;
+      const img = cover?.image as { data: ArrayLike<number>; width: number; height: number } | undefined;
+      const maps = grassMaps(doc, img ? { data: img.data, width: img.width, height: img.height } : null);
+      this.grassHas = !!maps;
+      if (maps) this.grass.setMaps(maps);
+      const r = doc.background.rect;
+      this.grass.setPhoto(this.ground.photo, { x: r.x / upf, y: r.y / upf, width: r.width / upf, height: r.height / upf }, 0.8);
+    }
+    if (this.grassTerrainRef !== doc.heights || this.grassKey !== `${doc.canvas.width}|${doc.canvas.height}|${doc.gridSize}|${upf}`) {
+      this.grassTerrainRef = doc.heights;
+      this.grassKey = `${doc.canvas.width}|${doc.canvas.height}|${doc.gridSize}|${upf}`;
+      this.grass.setTerrain(grassTerrain(doc));
+    }
+    if (!this.grassHas) { this.grass.group.visible = false; this.grass.blades = 0; return; }
+    this.grass.group.scale.setScalar(upf);
+    const ft = eye.clone().divideScalar(upf);
+    const ground = (x: number, z: number) => this.h(x * upf, z * upf) / upf;
+    // (still: the view draws only when something changes, so no wind)
+    this.grass.update(ft, ground(ft.x, ft.z), 0, 0, ground);
+  }
+  private grassKeyParts: unknown[] = [];
+  private grassHas = false;
+
   private cameraWorld(cam: CameraItem) {
     const doc = this.doc!;
     const p = cameraPlanPosition(cam, doc.items);
@@ -1153,13 +1431,13 @@ export class SiteView {
       case "building": {
         const b = item as BuildingItem;
         const doors = this.doorsFor(b).map(d => [Math.round(d.x * 10), Math.round(d.y * 10)]);
-        return JSON.stringify([b.points, b.width, b.height, b.wallHeight, b.roofType, b.color, !!b.openSides, b.openParts ?? null, b.openings ?? null, b.gableWalls ?? null, b.roofPitch ?? null, b.floorHeight ?? null, doc.roofPhoto && !!this.ground.photo, doc.roofPhoto ? [b.x, b.y, b.rotation, doc.background.rect] : 0, doc.unitsPerFoot, doors]);
+        return JSON.stringify([b.points, b.width, b.height, b.wallHeight, b.roofType, b.color, !!b.openSides, b.openParts ?? null, b.openings ?? null, b.gableWalls ?? null, b.roofPitch ?? null, b.floorHeight ?? null, doc.roofPhoto && !!this.ground.photo, doc.roofPhoto ? [b.x, b.y, b.rotation, doc.background.rect] : 0, doc.unitsPerFoot, doors, b.siding ?? null, b.roofing ?? null, b.roofColor ?? null, b.mine ?? !b.importSource]);
       }
       case "tree": return getTreeSignature(item as TreeItem) + item.id;
       case "parking": return `${getCarSignature(item as ParkingItem)}|${vehicleModelsVersion()}`;
       case "paving": {
         const pv = item as PavingItem;
-        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot]);
+        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
       }
       case "camera": return `${(item as CameraItem).color}|${doc.unitsPerFoot}`;
       case "image": return `${(item as ImageItem).src.length}|${(item as ImageItem).src.slice(-32)}|${(item as ImageItem).width}|${(item as ImageItem).height}`;
@@ -1180,7 +1458,7 @@ export class SiteView {
         const car = item as ParkingItem;
         return createVehicleModel(car.color, resolveVehicleType(car) ?? "sedan", car.height) ?? create3dCar(car);
       }
-      case "paving": return createPaving(item as PavingItem, (x, y) => this.h(x, y), doc.gridSize, doc.unitsPerFoot);
+      case "paving": return createPaving(item as PavingItem, (x, y) => this.h(x, y), doc.gridSize, doc.unitsPerFoot, this.ground.detail);
       case "camera": return createCameraModel((item as CameraItem).color, doc.unitsPerFoot);
       case "image": {
         const img = item as ImageItem;

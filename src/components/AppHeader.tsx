@@ -20,7 +20,8 @@ import {
   PanelLeft,
   CircleHelp,
   Copy,
-  Trash2
+  Trash2,
+  Search
 } from "lucide-react";
 import type { ViewMode } from "../types";
 import type { PlanMeta } from "../lib/storage";
@@ -51,12 +52,14 @@ type Props = {
   onAddOverlay: () => void;
   onAddViewToReport: () => void;
   onShortcuts: () => void;
+  /** Go to a camera, a spot, a building or a step by name. */
+  onGoTo: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   className?: string;
 };
 
-const STEPS: { id: WorkflowStepId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
+export const STEPS: { id: WorkflowStepId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
   { id: "site", label: "Site", icon: Mountain, hint: "Import your property: satellite map, elevation and buildings" },
   { id: "buildings", label: "Buildings", icon: Square, hint: "Add or adjust buildings, trees and vehicles" },
   { id: "cameras", label: "Cameras", icon: Camera, hint: "Place and aim cameras" },
@@ -118,7 +121,7 @@ export function AppHeader(props: Props) {
         >
           <PanelLeft className="w-4 h-4" />
         </button>
-        <div className="w-8 h-8 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-500">
+        <div className="w-8 h-8 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-500 max-md:hidden">
           <Camera className="w-5 h-5" />
         </div>
         {editingName ? (
@@ -137,7 +140,7 @@ export function AppHeader(props: Props) {
           <button
             onClick={() => setEditingName(true)}
             title="Rename project"
-            className="text-base font-bold text-slate-200 tracking-tight truncate max-w-[12rem] hover:text-white"
+            className="text-base font-bold text-slate-200 tracking-tight truncate max-w-[12rem] hover:text-white max-md:hidden"
           >
             {projectName}
           </button>
@@ -201,7 +204,8 @@ export function AppHeader(props: Props) {
       </div>
 
       {/* Guided steps */}
-      <nav className="flex-1 flex items-center justify-center min-w-0" aria-label="Steps">
+      {/* (on a phone the steps are at the top of the bottom sheet instead) */}
+      <nav className="flex-1 flex items-center justify-center min-w-0 max-md:hidden" aria-label="Steps">
         <ol className="flex items-center gap-1 rounded-xl bg-black/20 p-1 border border-white/5 overflow-x-auto">
           {STEPS.map((step, i) => {
             const done = stepsDone[step.id];
@@ -261,6 +265,7 @@ export function AppHeader(props: Props) {
           {menuOpen && (
             <div className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl p-1.5 z-50">
               {[
+                { icon: Search, label: "Go to… (Ctrl+K)", action: props.onGoTo },
                 { icon: Settings, label: "Plan settings", action: props.onSettings },
                 { icon: Upload, label: "Use my own map image…", action: props.onUploadBaseMap },
                 { icon: ImageIcon, label: "Add image overlay…", action: props.onAddOverlay },
@@ -275,7 +280,7 @@ export function AppHeader(props: Props) {
             </div>
           )}
         </div>
-        <button onClick={props.onShortcuts} className={iconBtn} title="Keyboard shortcuts and help (?)" aria-label="Help">
+        <button onClick={props.onShortcuts} className={`${iconBtn} max-md:hidden`} title="Keyboard shortcuts and help (?)" aria-label="Help">
           <CircleHelp className="w-4 h-4" />
         </button>
       </div>

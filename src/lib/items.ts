@@ -11,7 +11,7 @@ import {
 } from "../constants";
 import { rectanglePoints } from "./geometry";
 import { vFovFromH } from "./camera";
-import type { CanvasItem, ParkingItem, PavingKind, PavingSurface, TargetItem, TargetKind } from "../types";
+import type { CanvasItem, FenceStyle, ParkingItem, PavingKind, PavingSurface, TargetItem, TargetKind } from "../types";
 import { pavingFromPath } from "./pavingPath";
 
 export type VehicleType = NonNullable<ParkingItem["vehicleType"]>;
@@ -42,7 +42,19 @@ export type NewItemKind = "camera" | "building" | "tree" | "parking" | "label" |
 export const PAVING_KINDS: Record<PavingKind, { label: string; width: number; length: number; surface: PavingSurface }> = {
   driveway: { label: "Driveway", width: 12, length: 40, surface: "asphalt" },
   walkway: { label: "Walkway", width: 4, length: 20, surface: "concrete" },
-  patio: { label: "Patio", width: 14, length: 14, surface: "pavers" }
+  patio: { label: "Patio", width: 14, length: 14, surface: "pavers" },
+  // (a free shape like a patio: water inside, a concrete edge round it)
+  pool: { label: "Pool", width: 16, length: 32, surface: "concrete" },
+  // (a line: its width is only how thick it's drawn)
+  fence: { label: "Fence", width: 0.5, length: 40, surface: "concrete" }
+};
+/** Fences and walls: how each is built, its usual height (ft), and whether it blocks a camera's view. */
+export const FENCE_STYLES: Record<FenceStyle, { label: string; heightFt: number; solid: boolean }> = {
+  boards: { label: "Privacy", heightFt: 6, solid: true },
+  rail: { label: "Rail", heightFt: 4, solid: false },
+  chain: { label: "Chain link", heightFt: 5, solid: false },
+  wall: { label: "Wall", heightFt: 4, solid: true },
+  hedge: { label: "Hedge", heightFt: 5, solid: true }
 };
 export const PAVING_SURFACES: Record<PavingSurface, string> = {
   asphalt: "Asphalt",
@@ -185,7 +197,8 @@ export const createItem = (
       // Lengthwise along the plan's y, like a driveway running from the street to the house.
       // Driveways and walkways bend (a path down their middle); a patio is a free shape.
       const w = k.width * u, d = k.length * u;
-      if (kind !== "patio") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
+      if (kind === "fence") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, fenceStyle: "boards", fenceHeight: FENCE_STYLES.boards.heightFt, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
+      if (kind !== "patio" && kind !== "pool") return { ...common, type: "paving", kind, surface: k.surface, label: k.label, ...pavingFromPath([{ x: 0, y: -d / 2 }, { x: 0, y: d / 2 }], w) } as CanvasItem;
       return { ...common, type: "paving", kind, surface: k.surface, label: k.label, width: w, height: d, points: rectanglePoints(w, d) } as CanvasItem;
     }
   }
