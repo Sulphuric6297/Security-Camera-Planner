@@ -20,8 +20,8 @@ test("flow", async ({ page }) => {
   await expect(page.getByText(/of \d+ buildings will be added/)).toBeVisible();
   await page.waitForTimeout(2500);
   await shot(page, "03-import-review");
-  await page.locator("div.fixed button", { hasText: "Import Site" }).last().click();
-  await expect(page.getByText(/^Site imported\./)).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("import-site").click();
+  await expect(page.getByTestId("site-ready")).toBeVisible({ timeout: 60_000 });
   await shot(page, "04-imported");
   await shot(page, "05-site-step");
 

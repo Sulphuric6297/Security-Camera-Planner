@@ -6,6 +6,25 @@ import { test, expect, itemsOfType, planPoint } from "./fixtures";
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("finding your home: a full-screen map, the frame's panel a sheet with Import site in sight, and a card of what came in", async ({ page }) => {
+    await page.getByRole("button", { name: "Find my property" }).click();
+    await expect(page.getByLabel("Search address")).toBeInViewport();
+    await page.getByLabel("Search address").fill("123 Main St Fra");
+    await page.getByRole("button", { name: /123 Main St/ }).click();
+    await expect(page.getByText(/of \d+ buildings will be added/)).toBeVisible();
+    // (no zoom buttons: pinch; the panel along the bottom, its button on top)
+    await expect(page.locator(".leaflet-control-zoom")).toHaveCount(0);
+    const panel = page.getByTestId("import-panel");
+    expect((await panel.boundingBox())!.y).toBeGreaterThan(300);
+    await expect(page.getByTestId("import-site")).toBeInViewport();
+    await page.getByTestId("import-site").click();
+    const ready = page.getByTestId("site-ready");
+    await expect(ready).toBeVisible({ timeout: 60_000 });
+    expect((await ready.boundingBox())!.width).toBeGreaterThan(385);
+    await page.getByTestId("site-ready-start").click();
+    await expect(ready).toBeHidden();
+  });
+
   test("the map fills the screen; the steps are a small bottom sheet with big step buttons", async ({ page }) => {
     const plan = (await page.getByTestId("plan").boundingBox())!;
     expect(plan.x).toBeLessThan(1);

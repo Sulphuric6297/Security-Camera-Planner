@@ -29,9 +29,6 @@ import {
   Maximize,
   Mountain,
   WandSparkles,
-  LoaderCircle,
-  MapPin,
-  SquareDashed,
   ChevronDown,
   Target,
   Sun,
@@ -47,7 +44,9 @@ import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import { NVRCard } from "./src/components/NVRCard";
 import { useProjectField, projectRef } from "./src/state/project";
-import { SitePickerMap } from "./src/components/SitePickerMap";
+import type { Arrived } from "./src/components/SitePickerMap";
+import { SiteReady } from "./src/components/SiteReady";
+import { SiteImportDialog, type ImportProgress, type ImportRow, type ImportRowId } from "./src/components/SiteImportDialog";
 import { CameraSetupPanel } from "./src/components/CameraSetupPanel";
 import { AppHeader, STEPS, WorkflowStepId } from "./src/components/AppHeader";
 import { SheetHandle } from "./src/components/SheetHandle";
@@ -74,7 +73,7 @@ import { pathFromShape, pavingFromPath } from "./src/lib/pavingPath";
 import { GROUND_MATERIALS, paintStroke } from "./src/lib/groundPaint";
 import { alignToImageUrl, alignToSatelliteTiles } from "./src/lib/geo/alignImagery";
 import { detectSiteObjects, lidarTreeItems } from "./src/lib/geo/detectSite";
-import { fetchLidar, type LidarSite } from "./src/lib/geo/lidarFetch";
+import { fetchLidar, lidarSurveyOver, type LidarSite } from "./src/lib/geo/lidarFetch";
 import { ElevationOverlayMode, FEET_PER_METER, GeoBounds, SITE_MAX_WIDTH_FT, getGeoBounds, selectionFromBounds } from "./src/lib/geo/core";
 import { fetchBestElevationGrid } from "./src/lib/geo/elevation";
 import { PlaceSuggestion, fetchPlaceSuggestions, resolveSiteLocation } from "./src/lib/geo/geocode";
@@ -150,7 +149,14 @@ export default function SecurityPlanner() {
   const [showElevationDialog, setShowElevationDialog] = useState(false);
   const [elevationQuery, setElevationQuery] = useState("");
   const [siteBounds, setSiteBounds] = useProjectField("siteBounds");
-  const [pickerView, setPickerView] = useState({ lat: 39.5, lon: -98.35, zoom: 4, key: 0 });
+  const [pickerView] = useState({ lat: 39.5, lon: -98.35, zoom: 4, key: 0 });
+  // The import: the frame flown to, the newest LiDAR survey over it, how each part is coming, and
+  // what has come in (drawn on the map as it lands)
+  const [pickerFit, setPickerFit] = useState<{ bounds: GeoBounds; key: number } | null>(null);
+  const [surveyHere, setSurveyHere] = useState<{ year: number } | null | undefined>(undefined);
+  const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
+  const [importArrived, setImportArrived] = useState<Arrived | null>(null);
+  const [siteReady, setSiteReady] = useState<{ name: string; rows: ImportRow[]; size: string; said: string } | null>(null);
   const [pickerDrawing, setPickerDrawing] = useState(false);
   const [importBuildings, setImportBuildings] = useState(true);
   const [importTreesCars, setImportTreesCars] = useState(true);
@@ -926,10 +932,8 @@ export default function SecurityPlanner() {
   const openElevationDialog = () => {
     if (!backgroundImg && elevationImagery === "keep") setElevationImagery("satellite");
     if (siteLocation && !elevationQuery) setElevationQuery(siteLocation.label);
-    if (siteBounds) {
-      const c = selectionFromBounds(siteBounds, "");
-      setPickerView(v => ({ lat: c.center.lat, lon: c.center.lon, zoom: Math.max(v.zoom, 17), key: v.key + 1 }));
-    }
+    if (siteBounds) setPickerFit({ bounds: siteBounds, key: Date.now() });
+    setSiteReady(null);
     setPickerDrawing(false);
     setElevationStatus({ state: "idle", message: "" });
     setShowElevationDialog(true);
@@ -948,7 +952,7 @@ export default function SecurityPlanner() {
     const bounds = getGeoBounds({ lat, lon, label }, widthFt, heightFt);
     setSiteBounds(bounds);
     setSiteLocation({ lat, lon, label });
-    setPickerView(v => ({ lat, lon, zoom: 18, key: v.key + 1 }));
+    setPickerFit({ bounds, key: Date.now() });
   };
 
   const searchSiteLocation = async (suggestion?: PlaceSuggestion) => {
@@ -988,6 +992,25 @@ export default function SecurityPlanner() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [elevationQuery, showPlaceSuggestions, showElevationDialog]);
+
+  // The newest LiDAR survey over the frame (the Trees switch says whether they'll be measured)
+  useEffect(() => {
+    if (!showElevationDialog || !siteBounds) return;
+    let gone = false;
+    setSurveyHere(undefined);
+    const t = window.setTimeout(() => {
+      lidarSurveyOver(siteBounds).then(s => { if (!gone) setSurveyHere(s ? { year: s.year } : null); }, () => { if (!gone) setSurveyHere(null); });
+    }, 300);
+    return () => { gone = true; window.clearTimeout(t); };
+  }, [siteBounds, showElevationDialog]);
+
+  // The card of what came in: Escape puts it away
+  useEffect(() => {
+    if (!siteReady) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setSiteReady(null); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [siteReady]);
 
   // Look for buildings whenever the selected area settles, so they can be reviewed on the map before importing.
   useEffect(() => {
@@ -1134,6 +1157,23 @@ export default function SecurityPlanner() {
       }
     }
     setSiteLocation(location);
+    // A row for each part on the import's checklist, ticked as each comes in
+    const rows: ImportRow[] = [
+      { id: "photo", label: imagery === "keep" ? "Your own map" : imagery === "streets" ? "Street map" : "Photo", state: imagery === "keep" ? "done" : "waiting" },
+      { id: "ground", label: "Ground", state: "waiting" },
+      ...(importBuildings ? [{ id: "buildings" as const, label: "Buildings", state: "waiting" as const }] : []),
+      ...(importTreesCars ? [{ id: "trees" as const, label: "Trees", state: "waiting" as const }] : []),
+      ...(importCars && imagery === "satellite" ? [{ id: "cars" as const, label: "Parked cars", state: "waiting" as const, source: "from the photo" }] : [])
+    ];
+    const started = Date.now();
+    let saying = "Starting…";
+    let treesF = 0;
+    const fractionNow = () => rows.reduce((sum, r) => sum + (r.state === "waiting" ? 0 : r.state === "coming" ? (r.id === "trees" ? 0.15 + 0.7 * treesF : 0.4) : 1), 0) / rows.length;
+    const showProgress = () => setImportProgress({ rows: rows.map(r => ({ ...r })), text: saying, started, fraction: fractionNow() });
+    const row = (id: ImportRowId, patch: Partial<ImportRow>) => { const r = rows.find(x => x.id === id); if (r) Object.assign(r, patch); showProgress(); };
+    const say = (message: string) => { saying = message; setElevationStatus({ state: "loading", message }); showProgress(); };
+    setImportArrived(null);
+    showProgress();
     // Trees measured from the air (USGS LiDAR) come down meanwhile; the ground and the buildings
     // they need are handed over once the import has them (nothing, should it stop short).
     let giveDem: (dem: { values: Float32Array; samplesX: number; samplesY: number } | null) => void = () => {};
@@ -1160,8 +1200,16 @@ export default function SecurityPlanner() {
         // so imagery, terrain and buildings line up exactly.
         const widthFt = Math.max(1, Math.round(selection.widthFt / nextGrid)) * nextGrid;
         const heightFt = Math.max(1, Math.round(selection.heightFt / nextGrid)) * nextGrid;
-        setElevationStatus({ state: "loading", message: `Downloading high-resolution ${MAP_IMAGERY_SOURCES[imagery].label.toLowerCase()} imagery…` });
+        row("photo", { state: "coming", source: MAP_IMAGERY_SOURCES[imagery].label });
+        say(`Downloading the ${imagery === "satellite" ? "satellite photo" : "street map"}…`);
         const map = await fetchMapImagery(location, widthFt, heightFt, imagery);
+        {
+          // ("Esri satellite (~23 cm/pixel)": the source, and its detail in inches)
+          const label = map.sourceLabel || MAP_IMAGERY_SOURCES[imagery].label;
+          const cm = /~?(\d+(?:\.\d+)?)\s*cm\/pixel/.exec(label);
+          row("photo", { state: "done", source: label.replace(/\s*\(.*\)\s*$/, ""), value: map.partial ? "Some tiles missing" : cm ? `${Math.max(1, Math.round(Number(cm[1]) / 2.54))} in detail` : "Done" });
+        }
+        setImportArrived({ bounds: getGeoBounds(location, widthFt, heightFt), photo: map.url, trees: [] });
         partialImagery = map.partial;
         imagerySource = map.sourceLabel;
         canvas = { width: widthFt, height: heightFt };
@@ -1186,7 +1234,7 @@ export default function SecurityPlanner() {
       setPlanGeoRef({ bounds: geoBounds, area, unitsPerFoot });
       // (a site no survey covers, or one that can't be read: the photo's trees, as before)
       let lidarShown = false;
-      const lidarStatus = (f: number) => setElevationStatus({ state: "loading", message: `Measuring trees from the air (USGS LiDAR)… ${Math.round(f * 100)}%` });
+      const lidarStatus = (f: number) => { treesF = f; say(`Measuring trees from the air (USGS LiDAR)… ${Math.round(f * 100)}%`); };
       let lidarFraction = 0;
       const lidarJob: Promise<LidarSite | null> = (() => {
         if (!importTreesCars) return Promise.resolve(null);
@@ -1207,7 +1255,9 @@ export default function SecurityPlanner() {
           ? findBuildingCandidates(siteBounds).then(r => r.candidates.filter(c => c.selected), () => null)
           : Promise.resolve(buildingScan.state === "error" && buildingCandidates.length === 0 ? null : buildingCandidates.filter(c => c.selected));
 
-      setElevationStatus({ state: "loading", message: "Downloading high-detail elevation…" });
+      row("ground", { state: "coming" });
+      if (importTreesCars) row("trees", { state: "coming", source: "measured from the air, or found on the photo" });
+      say("Downloading high-detail elevation…");
       const grid = nextGrid;
       const spacing = Math.max(grid / 2, Math.max(area.width, area.height) / 600);
       const samplesX = clamp(Math.round(area.width / spacing) + 1, 2, 800);
@@ -1215,6 +1265,10 @@ export default function SecurityPlanner() {
       const result = await fetchBestElevationGrid(location, realWidthFt, realHeightFt, samplesX, samplesY);
       // (the survey's ground checked against USGS's own, where the import has it)
       giveDem(result.source.startsWith("USGS") ? { values: result.values, samplesX, samplesY } : null);
+      {
+        const rise = (result.max - result.min) * FEET_PER_METER;
+        row("ground", { state: "done", source: result.source.replace(/\s*\(.*$/, ""), value: rise < 1 ? "Nearly flat" : `${Math.round(rise)} ft rise` });
+      }
 
       const dem: DemData = {
         name: `${result.source} · ${location.label}`,
@@ -1251,7 +1305,8 @@ export default function SecurityPlanner() {
       // The settings history debounce records map + terrain together.
       applyDemToTerrain(dem, { preview, transform, scale, offset: 0, normalize: true, canvas, save: false });
 
-      setElevationStatus({ state: "loading", message: "Building 3D buildings…" });
+      if (importBuildings) row("buildings", { state: "coming", source: "OpenStreetMap and the photo" });
+      say("Building 3D buildings…");
       let osm = await buildingsJob;
       // Fine-tune against the exact image now in the plan (it can differ from the picker's tiles),
       // unless the user lined them up by hand.
@@ -1264,6 +1319,7 @@ export default function SecurityPlanner() {
       if (importBuildings) {
         if (osm === null) {
           buildingText = " Couldn't reach the building services. Draw buildings over the satellite image with the Building tool.";
+          row("buildings", { state: "failed", source: "Couldn't reach the building services" });
         } else {
           const newBuildings = buildingsFromOsm(osm, geoBounds, area, unitsPerFoot);
           // The building at the searched address is the user's (cameras go on it); others are neighbors.
@@ -1276,7 +1332,7 @@ export default function SecurityPlanner() {
           }
           // Take each roof's real shape from the photo (Ls, Ts, notches) where it clearly matches.
           if (imagery === "satellite" && importedImage) {
-            setElevationStatus({ state: "loading", message: "Matching buildings to the roofs on the photo…" });
+            say("Matching buildings to the roofs on the photo…");
             for (const b of newBuildings.slice(0, 80)) {
               const outline = await photoOutlineFor(b, unitsPerFoot).catch(() => null);
               if (outline) Object.assign(b, reshapeKeepingRotation(b, outline));
@@ -1316,6 +1372,7 @@ export default function SecurityPlanner() {
           buildingText = newBuildings.length > 0
             ? ` Added ${newBuildings.length} building${newBuildings.length === 1 ? "" : "s"}.`
             : " No buildings were added. Draw them over the satellite image with the Building tool.";
+          row("buildings", newBuildings.length ? { state: "done", value: newBuildings.length.toLocaleString(), source: newBuildings.some(b => b.mine) ? "yours marked" : "OpenStreetMap and the photo" } : { state: "not-here", source: "none kept" });
         }
       }
 
@@ -1331,7 +1388,8 @@ export default function SecurityPlanner() {
       const measuredTrees = lidar ? lidarTreeItems(lidar.trees, area, unitsPerFoot) : [];
       let found: { trees: TreeItem[]; vehicles: ParkingItem[] } | null = null;
       if ((importTreesCars || importCars) && imagery === "satellite" && importedImage) {
-        setElevationStatus({ state: "loading", message: importCars ? "Finding trees and parked cars on the photo…" : "Finding trees on the photo…" });
+        if (importCars) row("cars", { state: "coming" });
+        say(importCars ? "Finding trees and parked cars on the photo…" : "Finding trees on the photo…");
         found = await detectSiteObjects(importedImage, { x: 0, y: 0, width: canvas.width, height: canvas.height }, unitsPerFoot, buildingsNow, importCars).catch(err => {
           console.warn("Tree/car detection failed", err);
           return null;
@@ -1340,6 +1398,21 @@ export default function SecurityPlanner() {
           // (the photo's trees only where no survey measured them)
           found.trees = !importTreesCars ? [] : lidar ? found.trees.filter(t => !lidar.covers((t.x - area.x) / unitsPerFoot, (t.y - area.y) / unitsPerFoot)) : found.trees;
         }
+      }
+      {
+        const photoTrees = found?.trees.length ?? 0;
+        const n = measuredTrees.length + photoTrees;
+        if (importTreesCars) row("trees", n
+          ? { state: "done", value: n.toLocaleString(), source: measuredTrees.length ? `measured from the air · ${lidar!.source}${photoTrees ? ", the rest from the photo" : ""}` : "found on the photo" }
+          : { state: imagery === "satellite" || lidar ? "not-here" : "failed", source: imagery === "satellite" || lidar ? "none found" : "needs the satellite photo" });
+        if (importCars && imagery === "satellite") row("cars", found ? { state: found.vehicles.length ? "done" : "not-here", value: found.vehicles.length ? found.vehicles.length.toLocaleString() : undefined } : { state: "failed" });
+        // (the trees drawn on the map as they land)
+        const g = geoBounds, all = [...measuredTrees, ...(found?.trees ?? [])];
+        if (all.length) setImportArrived(a => ({ bounds: a?.bounds ?? g, photo: a?.photo, trees: all.slice(0, 3000).map(t => ({
+          lat: g.north - ((t.y - area.y) / area.height) * (g.north - g.south),
+          lon: g.west + ((t.x - area.x) / area.width) * (g.east - g.west),
+          rM: t.radius / unitsPerFoot / FEET_PER_METER
+        })) }));
       }
       if (lidar || found) {
         const replaced = (i: CanvasItem) =>
@@ -1364,15 +1437,26 @@ export default function SecurityPlanner() {
       const summary = `Site imported.${buildingText}${objectsText}`;
       setElevationStatus({ state: "done", message: `${summary} ${details}` });
       setSiteDetails(details);
-      // Straight to the plan: the summary stays up a while, with a way into 3D.
+      // Every row ticked, a moment on the filled-in map; then the plan, with a card of what came in
+      saying = "All in";
+      showProgress();
+      await new Promise(r => window.setTimeout(r, 700));
       setShowElevationDialog(false);
+      setImportProgress(null);
       setViewMode("plan");
-      showExportNotice(summary, "success", { label: "View in 3D", run: () => setViewMode("iso3d") }, 15000);
+      setSiteReady({
+        name: (location.label || "Your site").split(",")[0].trim(),
+        rows: rows.map(r => ({ ...r })),
+        size: `${Math.round(realWidthFt).toLocaleString()} × ${Math.round(realHeightFt).toLocaleString()} ft · ${(realWidthFt * realHeightFt / 43560).toFixed(1)} acres`,
+        said: summary
+      });
       window.setTimeout(() => saveHistory(undefined, terrainHeightsRef.current), 400);
     } catch (err) {
       giveDem(null);
       giveOutlines([]);
       console.error("Failed to import site", err);
+      setImportProgress(null);
+      setImportArrived(null);
       setElevationStatus({ state: "error", message: err instanceof Error ? err.message : "Couldn't import the site." });
     }
   };
@@ -4812,389 +4896,67 @@ export default function SecurityPlanner() {
           </div>
         </div>
       )}
-      {showElevationDialog && (() => {
-        const dims = siteBounds ? selectionFromBounds(siteBounds, "") : null;
-        const loading = elevationStatus.state === "loading";
-        const tooLarge = !!dims && (dims.widthFt > SITE_MAX_WIDTH_FT || dims.heightFt > SITE_MAX_WIDTH_FT);
-        const step = !siteBounds ? (siteLocation ? 2 : 1) : 3;
-        const stepClass = (n: number) => `flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold shrink-0 ${step > n ? "bg-emerald-500 text-white" : step === n ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/50" : "bg-white/5 text-slate-500"}`;
-        return (
-          <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-6"
-            onMouseDown={(e) => { if (e.target === e.currentTarget && !loading) setShowElevationDialog(false); }}
-          >
-            <div className="w-full max-w-7xl h-full max-h-[900px] flex flex-col lg:flex-row rounded-2xl border border-white/10 bg-zinc-900 shadow-2xl ring-1 ring-white/10 overflow-hidden">
-              {/* Map */}
-              <div className="relative flex-1 min-h-[320px]">
-                <SitePickerMap
-                  imagery={elevationImagery === "streets" ? "streets" : "satellite"}
-                  view={pickerView}
-                  selection={siteBounds}
-                  drawing={pickerDrawing}
-                  onDrawingChange={setPickerDrawing}
-                  selectViewSignal={selectViewSignal}
-                  candidates={importBuildings ? buildingCandidates : []}
-                  onToggleCandidate={toggleBuildingCandidate}
-                  onSelect={(bounds) => {
-                    setSiteBounds(bounds);
-                    const c = selectionFromBounds(bounds, "");
-                    setSiteLocation(prev => ({ lat: c.center.lat, lon: c.center.lon, label: prev?.label || `${c.center.lat.toFixed(5)}, ${c.center.lon.toFixed(5)}` }));
-                    if (elevationStatus.state !== "loading") setElevationStatus({ state: "idle", message: "" });
-                  }}
-                />
-
-                <form
-                  className="absolute top-3 left-14 right-3 z-[1000] flex gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (loading) return;
-                    if (showPlaceSuggestions && activeSuggestion >= 0 && placeSuggestions[activeSuggestion]) {
-                      searchSiteLocation(placeSuggestions[activeSuggestion]);
-                    } else if (elevationQuery.trim()) {
-                      searchSiteLocation();
-                    }
-                  }}
-                >
-                  <div className="relative flex-1 min-w-0">
-                    <input
-                      autoFocus
-                      value={elevationQuery}
-                      onChange={(e) => { setElevationQuery(e.target.value); setShowPlaceSuggestions(true); }}
-                      onFocus={() => setShowPlaceSuggestions(true)}
-                      onBlur={() => window.setTimeout(() => setShowPlaceSuggestions(false), 150)}
-                      onKeyDown={(e) => {
-                        if (e.key === "ArrowDown") { e.preventDefault(); setActiveSuggestion(i => Math.min(i + 1, placeSuggestions.length - 1)); }
-                        else if (e.key === "ArrowUp") { e.preventDefault(); setActiveSuggestion(i => Math.max(i - 1, -1)); }
-                        else if (e.key === "Escape") { setShowPlaceSuggestions(false); }
-                      }}
-                      placeholder="Search your address — e.g. 123 Main St, Springfield IL"
-                      aria-label="Search address"
-                      autoComplete="off"
-                      className="w-full rounded-xl border border-white/10 bg-zinc-900/95 px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
-                    />
-                    {showPlaceSuggestions && placeSuggestions.length > 0 && (
-                      <ul className="absolute left-0 right-0 top-full mt-1 rounded-xl border border-white/10 bg-zinc-900 shadow-2xl overflow-hidden" role="listbox">
-                        {placeSuggestions.map((sug, i) => (
-                          <li key={`${sug.text}-${i}`}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => { e.preventDefault(); searchSiteLocation(sug); }}
-                              className={`w-full text-left px-4 py-2 flex items-start gap-2.5 ${i === activeSuggestion ? "bg-emerald-500/15" : "hover:bg-white/5"}`}
-                            >
-                              <MapPin className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
-                              <span className="min-w-0">
-                                <span className="block text-sm text-slate-100 truncate">{sug.text}</span>
-                                {sug.detail && <span className="block text-[11px] text-slate-400 truncate">{sug.detail}</span>}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  <button type="submit" disabled={loading || !elevationQuery.trim()} className="px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white shadow-lg">
-                    Search
-                  </button>
-                  <button type="button" onClick={useMyLocation} title="Use my current location" className="px-3 rounded-xl border border-white/10 bg-zinc-900/95 hover:bg-zinc-800 text-slate-200 shadow-lg">
-                    <MapPin className="w-4 h-4" />
-                  </button>
-                </form>
-
-                <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] flex flex-col items-center gap-2">
-                  <div className="rounded-full bg-zinc-900/90 px-3 py-1 text-[11px] text-slate-300 shadow pointer-events-none whitespace-nowrap">
-                    {pickerDrawing
-                      ? "Drag across the map to draw your area"
-                      : siteBounds
-                        ? "Drag the corners to resize · drag ✥ to move · click buildings to keep/remove"
-                        : "Drag to move the map · scroll to zoom · Shift+drag to draw an area"}
-                  </div>
-                  <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-zinc-900/95 p-1 shadow-xl">
-                    <button
-                      type="button"
-                      onClick={() => setPickerDrawing(v => !v)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold ${pickerDrawing ? "bg-amber-500 text-zinc-950" : "text-slate-200 hover:bg-white/10"}`}
-                    >
-                      <SquareDashed className="w-4 h-4" /> {pickerDrawing ? "Cancel drawing" : siteBounds ? "Draw new area" : "Draw area"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setPickerDrawing(false); setSelectViewSignal(n => n + 1); }}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 hover:bg-white/10"
-                      title="Select the area you can see on the map"
-                    >
-                      <Maximize className="w-4 h-4" /> Select this view
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Side panel */}
-              <div className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 flex flex-col max-h-[45%] lg:max-h-none">
-                <div className="flex items-start justify-between px-5 pt-5 pb-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-                      <Mountain className="w-5 h-5 text-emerald-400" /> Import Site
-                    </h2>
-                    <p className="text-xs text-slate-400 mt-0.5">Satellite, elevation and 3D buildings in one click</p>
-                  </div>
-                  <button
-                    onClick={() => setShowElevationDialog(false)}
-                    disabled={loading}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-white/10 disabled:opacity-40"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-5 space-y-5">
-                  <ol className="space-y-2.5 text-xs">
-                    <li className="flex items-center gap-2.5 text-slate-300"><span className={stepClass(1)}>1</span>Find your property (search or zoom)</li>
-                    <li className="flex items-center gap-2.5 text-slate-300"><span className={stepClass(2)}>2</span>Draw or adjust the area around it</li>
-                    <li className="flex items-center gap-2.5 text-slate-300"><span className={stepClass(3)}>3</span>Check the buildings, then Import</li>
-                  </ol>
-
-                  <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
-                    <div className="text-[10px] uppercase font-bold text-slate-400">Selected area</div>
-                    {dims ? (
-                      <div className={`text-sm font-semibold ${tooLarge ? "text-red-300" : "text-emerald-200"}`}>
-                        {Math.round(dims.widthFt).toLocaleString()} × {Math.round(dims.heightFt).toLocaleString()} ft
-                        <span className="text-slate-400 font-normal"> · {Math.round(dims.widthFt / FEET_PER_METER)} × {Math.round(dims.heightFt / FEET_PER_METER)} m</span>
-                      </div>
-                    ) : (
-                      <div className="text-sm text-slate-500">Nothing selected yet</div>
-                    )}
-                    {tooLarge && <div className="text-[10px] text-red-300 mt-1">Keep each side under {SITE_MAX_WIDTH_FT.toLocaleString()} ft for detailed results.</div>}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">Map image</label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {([
-                        { id: "satellite", label: "Satellite" },
-                        { id: "streets", label: "Street" },
-                        { id: "keep", label: "Keep mine" }
-                      ] as { id: MapImagerySource | "keep"; label: string }[]).map(opt => (
-                        <button
-                          type="button"
-                          key={opt.id}
-                          disabled={opt.id === "keep" && !backgroundImg}
-                          onClick={() => setElevationImagery(opt.id)}
-                          className={`py-2 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${elevationImagery === opt.id
-                            ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100"
-                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                            }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-slate-500">
-                      {elevationImagery === "keep"
-                        ? "Keeps your uploaded image. Draw the rectangle over exactly the area your image shows."
-                        : backgroundImg
-                          ? "Replaces your current base map with the sharpest imagery available here."
-                          : "Downloads the sharpest imagery available for the area."}
-                    </p>
-                  </div>
-
-                  <label className="flex items-center justify-between gap-2 cursor-pointer" title="Trees are measured from the air (USGS LiDAR: real height and crown) where a survey covers the site, and found on the satellite photo elsewhere. Check them after importing.">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Trees</span>
-                    <span className="flex items-center gap-2 text-xs text-slate-300">
-                      Measured from the air or photo
-                      <input type="checkbox" checked={importTreesCars} onChange={e => setImportTreesCars(e.target.checked)} className="accent-emerald-500" aria-label="Place trees (measured from the air, or from the photo)" />
-                    </span>
-                  </label>
-                  <label className="flex items-center justify-between gap-2 cursor-pointer" title="Experimental: finds most cars in parking lots, but around homes it also takes walls, curbs and shadows for cars. Check them after importing.">
-                    <span className="flex items-center gap-1.5 whitespace-nowrap text-[10px] uppercase font-bold text-slate-400">
-                      Parked cars
-                      <span className="rounded bg-amber-500/20 px-1 py-px text-[9px] font-semibold normal-case text-amber-300">Experimental</span>
-                    </span>
-                    <span className="flex items-center gap-2 whitespace-nowrap text-xs text-slate-300">
-                      From the photo
-                      <input type="checkbox" checked={importCars} onChange={e => setImportCars(e.target.checked)} className="accent-emerald-500" aria-label="Place parked cars from the photo (experimental)" />
-                    </span>
-                  </label>
-                  <div className="space-y-2">
-                    <label className="flex items-center justify-between gap-2 cursor-pointer">
-                      <span className="text-[10px] uppercase font-bold text-slate-400">3D buildings</span>
-                      <span className="flex items-center gap-2 text-xs text-slate-300">
-                        Include
-                        <input type="checkbox" checked={importBuildings} onChange={e => setImportBuildings(e.target.checked)} className="accent-emerald-500" />
-                      </span>
-                    </label>
-                    {importBuildings && (() => {
-                      const mapped = buildingCandidates.filter(c => c.source === "osm");
-                      const detected = buildingCandidates.filter(c => c.source === "detected");
-                      const kept = buildingCandidates.filter(c => c.selected).length;
-                      if (!siteBounds) {
-                        return <p className="text-[11px] text-slate-500">Select an area and the buildings in it will appear on the map for you to confirm.</p>;
-                      }
-                      if (buildingScan.state === "loading") {
-                        return <div className="flex items-center gap-2 text-xs text-slate-300"><LoaderCircle className="w-3.5 h-3.5 animate-spin" /> Looking for buildings…</div>;
-                      }
-                      if (buildingScan.state === "error") {
-                        return <p className="text-[11px] text-amber-300/90">{buildingScan.message}</p>;
-                      }
-                      if (buildingCandidates.length === 0) {
-                        return <p className="text-[11px] text-slate-400">No buildings found here. You can draw them over the satellite image after importing.</p>;
-                      }
-                      return (
-                        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 space-y-2">
-                          <div className="text-sm font-semibold text-slate-100">{kept} of {buildingCandidates.length} buildings will be added</div>
-                          <div className="space-y-1 text-[11px]">
-                            {mapped.length > 0 && (
-                              <div className="flex items-center gap-2 text-slate-300">
-                                <span className="w-3 h-3 rounded-sm bg-green-500/60 border border-green-400" />
-                                {mapped.length} mapped (OpenStreetMap)
-                              </div>
-                            )}
-                            {detected.length > 0 && (
-                              <div className="flex items-center gap-2 text-slate-300">
-                                <span className="w-3 h-3 rounded-sm bg-amber-500/60 border border-amber-400" />
-                                {detected.length} detected from aerial imagery — please check
-                              </div>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-400">Click a building on the map to remove it (or add it back).</p>
-                          <div className="rounded-lg bg-black/20 px-2 py-1.5 space-y-1.5" data-testid="building-align">
-                            <div className="text-[11px] text-slate-300">
-                              {buildingAlign.state === "working" ? (
-                                <span className="flex items-center gap-1.5"><LoaderCircle className="w-3 h-3 animate-spin" /> Lining buildings up with the photo…</span>
-                              ) : buildingAlign.nudged ? (
-                                "Moved by hand."
-                              ) : buildingAlign.state === "done" ? (
-                                `Lined up with the photo (moved ~${buildingAlign.movedM < 1 ? "<1" : Math.round(buildingAlign.movedM)} m).`
-                              ) : (
-                                "Outlines off the roofs? Nudge them:"
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1">
-                              {([
-                                { label: "←", title: "Move all outlines west (0.5 m)", e: -0.5, n: 0 },
-                                { label: "→", title: "Move all outlines east (0.5 m)", e: 0.5, n: 0 },
-                                { label: "↑", title: "Move all outlines north (0.5 m)", e: 0, n: 0.5 },
-                                { label: "↓", title: "Move all outlines south (0.5 m)", e: 0, n: -0.5 }
-                              ]).map(b => (
-                                <button key={b.label} type="button" title={b.title} aria-label={b.title} onClick={() => nudgeBuildingCandidates(b.e, b.n)} className="w-7 h-7 rounded-md border border-white/10 bg-white/5 hover:bg-white/10 text-slate-200 text-sm">
-                                  {b.label}
-                                </button>
-                              ))}
-                              <button type="button" onClick={resetBuildingCandidatePositions} className="ml-auto px-2 h-7 rounded-md border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] text-slate-300" title="Put the outlines back where the map data had them">
-                                Original
-                              </button>
-                            </div>
-                          </div>
-                          <div className="flex gap-1.5">
-                            <button type="button" onClick={() => setAllBuildingCandidates(true)} className="flex-1 py-1 rounded-md border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-slate-200">Keep all</button>
-                            <button type="button" onClick={() => setAllBuildingCandidates(false)} className="flex-1 py-1 rounded-md border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-slate-200">Remove all</button>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">Terrain height</label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[1, 2, 3, 5].map(v => (
-                        <button
-                          type="button"
-                          key={v}
-                          onClick={() => setElevationExaggeration(v)}
-                          className={`py-1.5 rounded-lg text-xs font-semibold border ${elevationExaggeration === v
-                            ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100"
-                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                            }`}
-                        >
-                          {v === 1 ? "Real" : `${v}×`}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-slate-500">Real is best for accurate camera views. Exaggerate to see gentle slopes.</p>
-                  </div>
-
-                  <details className="group rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-                    <summary className="cursor-pointer text-xs font-semibold text-slate-200 list-none flex items-center justify-between">
-                      Prefer your own imagery or elevation files?
-                      <span className="text-slate-500 group-open:rotate-90 transition-transform">›</span>
-                    </summary>
-                    <div className="mt-3 space-y-3 text-[11px] text-slate-400 leading-relaxed">
-                      <div>
-                        <div className="font-semibold text-slate-200 mb-1">Imagery from a screenshot (e.g. Google Maps)</div>
-                        <ol className="list-decimal ml-4 space-y-0.5">
-                          <li>Open <a className="text-emerald-300 underline" href="https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite" target="_blank" rel="noreferrer">Google Maps satellite</a> or the <a className="text-emerald-300 underline" href="https://www.nconemap.gov/" target="_blank" rel="noreferrer">NC OneMap imagery viewer</a>, north up, zoomed on your property.</li>
-                          <li>Screenshot just the map area and upload it:</li>
-                        </ol>
-                        <button type="button" onClick={() => fileInputRef.current?.click()} className="mt-1.5 w-full py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-slate-200 font-semibold">
-                          Upload screenshot
-                        </button>
-                        <p className="mt-1.5">3. Choose <span className="text-slate-200">Keep mine</span>, then draw the rectangle here around the same area your screenshot shows. Elevation and buildings line up with it.</p>
-                      </div>
-                      <div className="pt-3 border-t border-white/10">
-                        <div className="font-semibold text-slate-200 mb-1">Elevation from a lidar file (most detailed)</div>
-                        <ol className="list-decimal ml-4 space-y-0.5">
-                          <li>Import your site here first (so the app knows where it is).</li>
-                          <li>Download a DEM GeoTIFF covering your property from <a className="text-emerald-300 underline" href="https://apps.nationalmap.gov/downloader/" target="_blank" rel="noreferrer">USGS National Map</a> (Elevation Products → 1 meter DEM) or <a className="text-emerald-300 underline" href="https://sdd.nc.gov/" target="_blank" rel="noreferrer">NC Spatial Data Download</a> (lidar DEM, NC State Plane).</li>
-                          <li>Upload it. It snaps into place automatically:</li>
-                        </ol>
-                        <button type="button" onClick={() => demInputRef.current?.click()} className="mt-1.5 w-full py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-slate-200 font-semibold">
-                          Upload elevation GeoTIFF
-                        </button>
-                      </div>
-                    </div>
-                  </details>
-
-                  {elevationStatus.state !== "idle" && (
-                    <div className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${elevationStatus.state === "error"
-                      ? "border-red-500/30 bg-red-500/10 text-red-200"
-                      : elevationStatus.state === "done"
-                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-100"
-                        : "border-white/10 bg-white/5 text-slate-300"
-                      }`}>
-                      {loading && <LoaderCircle className="w-4 h-4 animate-spin shrink-0" />}
-                      <span>{elevationStatus.message}</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="px-5 py-4 border-t border-white/10 space-y-2">
-                  {elevationStatus.state === "done" ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => { setShowElevationDialog(false); setViewMode("plan"); }}
-                        className="py-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-sm font-semibold text-slate-100"
-                      >
-                        Open in 2D
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setShowElevationDialog(false); setViewMode("iso3d"); }}
-                        className="py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white"
-                      >
-                        Open in 3D
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={importSite}
-                      disabled={loading || !siteBounds || tooLarge}
-                      className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-900/40 disabled:text-emerald-200/40 text-sm font-semibold text-white flex items-center justify-center gap-2"
-                    >
-                      {loading && <LoaderCircle className="w-4 h-4 animate-spin" />}
-                      {siteBounds ? "Import Site" : "Select an area to import"}
-                    </button>
-                  )}
-                  <p className="text-[10px] leading-relaxed text-slate-500">
-                    Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US, high detail) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown). Maps are north-up.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {siteReady && !showElevationDialog && (
+        <SiteReady {...siteReady} narrow={narrow}
+          onLook={() => { setSiteReady(null); setViewMode("iso3d"); }}
+          onStart={() => setSiteReady(null)} />
+      )}
+      {showElevationDialog && (
+        <SiteImportDialog
+          narrow={narrow}
+          again={!!planGeoRef}
+          query={elevationQuery}
+          onQuery={setElevationQuery}
+          suggestions={placeSuggestions}
+          showSuggestions={showPlaceSuggestions}
+          onShowSuggestions={setShowPlaceSuggestions}
+          activeSuggestion={activeSuggestion}
+          onActiveSuggestion={setActiveSuggestion}
+          onSearch={s => void searchSiteLocation(s)}
+          onLocate={useMyLocation}
+          view={pickerView}
+          fit={pickerFit}
+          bounds={siteBounds}
+          onBounds={bounds => {
+            setSiteBounds(bounds);
+            const c = selectionFromBounds(bounds, "");
+            setSiteLocation(prev => ({ lat: c.center.lat, lon: c.center.lon, label: prev?.label || `${c.center.lat.toFixed(5)}, ${c.center.lon.toFixed(5)}` }));
+            if (elevationStatus.state !== "loading") setElevationStatus({ state: "idle", message: "" });
+          }}
+          onSearchAgain={() => { setSiteBounds(null); setBuildingCandidates([]); setPickerDrawing(false); setElevationStatus({ state: "idle", message: "" }); }}
+          placeName={(siteLocation?.label || elevationQuery || "").split(",")[0].trim()}
+          drawing={pickerDrawing}
+          onDrawing={setPickerDrawing}
+          selectViewSignal={selectViewSignal}
+          onSelectView={() => { setPickerDrawing(false); setSelectViewSignal(n => n + 1); }}
+          imagery={elevationImagery}
+          onImagery={setElevationImagery}
+          hasOwnMap={!!backgroundImg}
+          trees={importTreesCars}
+          onTrees={setImportTreesCars}
+          cars={importCars}
+          onCars={setImportCars}
+          buildings={importBuildings}
+          onBuildings={setImportBuildings}
+          survey={surveyHere}
+          exaggeration={elevationExaggeration}
+          onExaggeration={setElevationExaggeration}
+          candidates={buildingCandidates}
+          onToggleCandidate={toggleBuildingCandidate}
+          onAllCandidates={keep => setAllBuildingCandidates(keep)}
+          scan={buildingScan}
+          align={buildingAlign}
+          onNudge={nudgeBuildingCandidates}
+          onAlignReset={resetBuildingCandidatePositions}
+          status={elevationStatus}
+          progress={importProgress}
+          arrived={importArrived}
+          onImport={() => void importSite()}
+          onClose={() => setShowElevationDialog(false)}
+          onUploadImage={() => fileInputRef.current?.click()}
+          onUploadDem={() => demInputRef.current?.click()}
+        />
+      )}
 
       {showDemGuide && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">

@@ -8,7 +8,13 @@ import { MAP_IMAGERY_SOURCES, MapImagerySource, PICKER_LAYERS, STATE_ORTHO_SOURC
 
 // Interactive satellite map used to pick the site.
 // Drag pans the map; draw a rectangle with the Draw tool or Shift+drag; then move/resize it with its handles.
-// Building candidates are drawn on top and toggled by clicking them.
+// Building candidates are drawn on top and toggled by clicking them. While the site comes in,
+// what has landed (the photo, then the trees) is drawn in the frame.
+export type Arrived = { bounds: GeoBounds; photo?: string; trees: { lat: number; lon: number; rM: number }[] };
+
+/** The locate button's picture (a crosshair). */
+const LOCATE_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>';
+
 export function SitePickerMap({
   imagery,
   view,
@@ -18,7 +24,13 @@ export function SitePickerMap({
   onSelect,
   selectViewSignal,
   candidates,
-  onToggleCandidate
+  onToggleCandidate,
+  onLocate,
+  fit,
+  pad = { right: 0, bottom: 0 },
+  arrived,
+  locked = false,
+  compact = false
 }: {
   imagery: MapImagerySource;
   view: { lat: number; lon: number; zoom: number; key: number };
@@ -29,6 +41,17 @@ export function SitePickerMap({
   selectViewSignal: number;
   candidates: BuildingCandidate[];
   onToggleCandidate: (id: string) => void;
+  /** Under the zoom buttons, a button that goes to where you are. */
+  onLocate?: () => void;
+  /** Flown to and framed (each new `key`), clear of the panel over the map (`pad`, px). */
+  fit?: { bounds: GeoBounds; key: number } | null;
+  pad?: { right: number; bottom: number };
+  /** What has come in so far, drawn in the frame. */
+  arrived?: Arrived | null;
+  /** While the site comes in: the frame stays as it is. */
+  locked?: boolean;
+  /** A phone: no zoom buttons (pinch), and the locate button below the bar over the map. */
+  compact?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -36,6 +59,9 @@ export function SitePickerMap({
   const rectRef = useRef<L.Rectangle | null>(null);
   const handlesRef = useRef<L.Marker[]>([]);
   const candidateLayerRef = useRef<L.LayerGroup | null>(null);
+  const arrivedLayerRef = useRef<L.LayerGroup | null>(null);
+  const onLocateRef = useRef(onLocate);
+  onLocateRef.current = onLocate;
   const onSelectRef = useRef(onSelect);
   const onDrawingChangeRef = useRef(onDrawingChange);
   const onToggleRef = useRef(onToggleCandidate);
@@ -57,10 +83,28 @@ export function SitePickerMap({
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: true, maxZoom: 21, attributionControl: true, boxZoom: false })
+    const map = L.map(containerRef.current, { zoomControl: !compact, maxZoom: 21, attributionControl: true, boxZoom: false })
       .setView([view.lat, view.lon], view.zoom);
     mapRef.current = map;
+    arrivedLayerRef.current = L.layerGroup().addTo(map);
     candidateLayerRef.current = L.layerGroup().addTo(map);
+    // (where you are: a button under the zoom buttons, in their look)
+    const Locate = L.Control.extend({
+      onAdd() {
+        const box = L.DomUtil.create("div", "leaflet-bar leaflet-control");
+        const a = L.DomUtil.create("a", "site-locate", box) as HTMLAnchorElement;
+        a.href = "#";
+        a.setAttribute("role", "button");
+        a.setAttribute("aria-label", "Go to where I am");
+        a.title = "Go to where I am";
+        a.setAttribute("data-testid", "site-locate");
+        a.innerHTML = LOCATE_SVG;
+        L.DomEvent.disableClickPropagation(box);
+        L.DomEvent.on(a, "click", e => { L.DomEvent.preventDefault(e); onLocateRef.current?.(); });
+        return box;
+      }
+    });
+    if (onLocateRef.current) new Locate({ position: "topleft" }).addTo(map);
     const resize = window.setTimeout(() => map.invalidateSize(), 60);
 
     // Rectangle drawing: Draw tool, or Shift+drag at any time. Pointer events so touch works too.
@@ -119,6 +163,28 @@ export function SitePickerMap({
     mapRef.current?.setView([view.lat, view.lon], view.zoom);
   }, [view.key]);
 
+  // Framed: the area in view, clear of the panel
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fit) return;
+    map.invalidateSize();
+    map.fitBounds(L.latLngBounds([fit.bounds.south, fit.bounds.west], [fit.bounds.north, fit.bounds.east]), {
+      paddingTopLeft: [60, 90], paddingBottomRight: [pad.right + 40, pad.bottom + 90], maxZoom: 19, animate: false
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fit?.key]);
+
+  // What has come in: the photo in the frame, then the trees on it
+  useEffect(() => {
+    const group = arrivedLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (!arrived) return;
+    const b = arrived.bounds;
+    if (arrived.photo) L.imageOverlay(arrived.photo, L.latLngBounds([b.south, b.west], [b.north, b.east]), { opacity: 1, className: "site-arrived-photo" }).addTo(group);
+    for (const t of arrived.trees) L.circle([t.lat, t.lon], { radius: t.rM, color: "#34d399", weight: 1.5, fillColor: "#065f46", fillOpacity: 0.45, interactive: false }).addTo(group);
+  }, [arrived]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -173,7 +239,8 @@ export function SitePickerMap({
     if (!map) return;
     handlesRef.current.forEach(h => h.remove());
     handlesRef.current = [];
-    if (!selection) {
+    if (!selection || locked) {
+      if (selection && rectRef.current) return;
       rectRef.current?.remove();
       rectRef.current = null;
       return;
@@ -247,7 +314,7 @@ export function SitePickerMap({
     mover.on("dragend", () => onSelectRef.current({ ...live }));
     markers.push(mover);
     handlesRef.current = markers;
-  }, [selection]);
+  }, [selection, locked]);
 
   // Building candidates: green = mapped (OpenStreetMap), amber = detected; faded when excluded. Click to toggle.
   useEffect(() => {
@@ -273,5 +340,5 @@ export function SitePickerMap({
     });
   }, [candidates]);
 
-  return <div ref={containerRef} className="absolute inset-0 bg-zinc-800" />;
+  return <div ref={containerRef} className={`absolute inset-0 bg-zinc-800 site-picker${compact ? " site-picker-compact" : ""}`} />;
 }

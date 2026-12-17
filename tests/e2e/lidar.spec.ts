@@ -93,6 +93,14 @@ const planOf = async (page: import("@playwright/test").Page, e: number, n: numbe
   return { x: geo.area.x + ((lon - geo.bounds.west) / (geo.bounds.east - geo.bounds.west)) * geo.area.width, y: geo.area.y + ((geo.bounds.north - lat) / (geo.bounds.north - geo.bounds.south)) * geo.area.height };
 };
 
+test("before it comes in, the Trees switch says they'll be measured from the air, and when that survey was", async ({ page }) => {
+  await withLidar(page);
+  await page.locator('nav[aria-label="Steps"] button').first().click();
+  await page.getByLabel("Search address").fill("123 Main St Fra");
+  await page.getByRole("button", { name: /123 Main St/ }).click();
+  await expect(page.getByTestId("bring-trees")).toContainText("measured from the air · 2021 survey");
+});
+
 test("import brings in the trees measured from the air at their real height, in place of the photo's; re-import replaces them", async ({ page }) => {
   test.setTimeout(180_000); // two full imports
   await withLidar(page);

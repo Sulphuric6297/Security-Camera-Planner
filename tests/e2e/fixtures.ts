@@ -292,15 +292,27 @@ export async function importSite(page: Page) {
   const search = page.getByLabel("Search address");
   // With a site already imported, the Site step shows its panel; re-import from there.
   if (!(await search.isVisible())) await page.getByRole("button", { name: "Change or re-import the site" }).click();
+  // (it opens on the site's frame: back to the search first)
+  const again = page.getByRole("button", { name: "Search again" });
+  await expect(search.or(again).first()).toBeVisible();
+  if (await again.isVisible()) await again.click();
   await search.fill("123 Main St Fra");
   await page.getByRole("button", { name: /123 Main St/ }).click();
   await expect(page.getByText(/of \d+ buildings will be added/)).toBeVisible();
-  await page.locator("div.fixed button", { hasText: "Import Site" }).last().click();
-  // Read the summary the moment it shows (it fades by itself; a slow machine can miss it in between)
-  const done = page.getByText(/^Site imported\./);
-  let text = "";
-  await expect.poll(async () => (text = (await done.allTextContents())[0] ?? ""), { timeout: 60_000 }).toMatch(/^Site imported\./);
-  return text;
+  await page.getByTestId("import-site").click();
+  // The card that says what came in (the same in a sentence, its label), then on to planning
+  const said = await siteReady(page);
+  await page.getByTestId("site-ready-start").click();
+  await expect(page.getByTestId("site-ready")).toBeHidden();
+  return said;
+}
+
+/** Waits for the card that says what came in; returns its sentence ("Site imported. Added …"). */
+export async function siteReady(page: Page) {
+  const ready = page.getByTestId("site-ready");
+  await expect(ready).toBeVisible({ timeout: 60_000 });
+  await expect(ready).toHaveAttribute("aria-label", /^Site imported\./);
+  return (await ready.getAttribute("aria-label")) ?? "";
 }
 
 type Fixtures = { errors: string[] };
