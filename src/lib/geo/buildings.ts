@@ -2,7 +2,14 @@ import { generateId } from "../../constants";
 import { FEET_PER_METER, GeoBounds, fetchJson, latLonCentroid, pointInLatLonPolygon } from "./core";
 
 
-export type OsmBuilding = { points: { lat: number; lon: number }[]; heightFt: number; label: string };
+/** A footprint, its wall height (ft), and where mapped: its roof's shape, and whether it's open at
+ * the sides (a carport or a roof on posts). */
+export type OsmBuilding = { points: { lat: number; lon: number }[]; heightFt: number; label: string; roof?: "flat" | "gable" | "hip"; open?: boolean };
+
+/** A mapped roof shape as one the app draws (GlideLine's `osmBuilding`): gabled, hipped (and
+ * pyramids, domes), flat (and lean-tos, a skillion), or unset where none is mapped. */
+export const osmRoof = (shape?: string): OsmBuilding["roof"] =>
+  !shape ? undefined : /^(gabled|saltbox|gambrel|mansard|round)$/.test(shape) ? "gable" : /^(hipped|half_hipped|pyramidal|dome|onion|side_hipped)$/.test(shape) ? "hip" : /^(flat|skillion|lean_to)$/.test(shape) ? "flat" : undefined;
 
 export const OVERPASS_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
@@ -66,7 +73,13 @@ export const fetchOsmBuildings = async (bounds: GeoBounds, timeoutMs = OVERPASS_
         if (first.lat === last.lat && first.lon === last.lon) points.pop();
         if (points.length < 3) return;
         const label = tags.name || [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ") || "";
-        buildings.push({ points, heightFt: estimateBuildingHeightFt(tags), label });
+        // (a mapped height is to the top of the roof: the walls are that less the roof, mapped or about a third of it)
+        const roof = osmRoof(tags["roof:shape"]);
+        const top = parseOsmLength(tags.height) ?? parseOsmLength(tags["building:height"]);
+        const roofFt = parseOsmLength(tags["roof:height"]) ?? (top && roof && roof !== "flat" ? Math.min(12, top * 0.3) : 0);
+        const heightFt = top ? Math.max(8, Math.round(top - roofFt)) : estimateBuildingHeightFt(tags);
+        const open = tags.building === "carport" || tags.building === "roof" || tags.amenity === "shelter";
+        buildings.push({ points, heightFt, label, ...(roof ? { roof } : {}), ...(open ? { open } : {}) });
       });
       return buildings;
     } catch (err) {

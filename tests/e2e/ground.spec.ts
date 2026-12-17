@@ -59,9 +59,9 @@ test.describe("ground cover from the photo (pure logic)", () => {
   });
 
   test("a real satellite photo of a parking lot is mostly paving, its tree crowns plants", () => {
-    // WorldView-3 photo of a Las Vegas shopping-centre lot (SpaceNet, CC BY-SA 4.0): see
+    // A real satellite photo of a parking lot (SpaceNet, CC BY-SA 4.0): see
     // tests/fixtures/aerial/README.md.
-    const png = decode(readFileSync("tests/fixtures/aerial/vegas-parking-lot.png"));
+    const png = decode(readFileSync("tests/fixtures/aerial/parking-lot.png"));
     const data = new Uint8ClampedArray(png.width * png.height * 4);
     for (let i = 0; i < png.width * png.height; i++) {
       for (let k = 0; k < 3; k++) data[i * 4 + k] = png.data[i * png.channels + k];

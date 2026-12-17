@@ -1,6 +1,6 @@
 // The import, stage by stage: `npx playwright test -c look.config.ts tests/look/import.spec.ts`.
 import type { Page } from "@playwright/test";
-import { test } from "../e2e/fixtures";
+import { test, withOsm, placeWithKey } from "../e2e/fixtures";
 
 const shot = async (page: Page, name: string) => {
   await page.waitForTimeout(900);
@@ -35,4 +35,28 @@ test.describe("phone", () => {
   test("import on a phone", async ({ page }) => {
     await run(page, "import-phone-");
   });
+});
+
+test("neighborhood from OpenStreetMap", async ({ page }) => {
+  test.setTimeout(240_000);
+  await withOsm(page);
+  await run(page, "osm-");
+  await page.getByTestId("site-ready-start").click();
+  await page.waitForTimeout(1500);
+  await shot(page, "osm-6-plan");
+  // A camera on the house's front, looking down the driveway to the street
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "3D" }).click();
+  await page.waitForTimeout(6000);
+  await shot(page, "osm-7-3d");
+});
+
+test("main screen: camera wall and a phone", async ({ page }) => {
+  test.setTimeout(240_000);
+  await run(page, "main-");
+  await page.getByTestId("site-ready-start").click();
+  await placeWithKey(page, "c", 0.55, 0.62);
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Camera wall: every camera's view" }).click().catch(async () => { await page.getByTitle("Camera wall: every camera's view").click(); });
+  await shot(page, "main-6-wall");
 });

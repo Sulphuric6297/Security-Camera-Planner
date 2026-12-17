@@ -374,6 +374,75 @@ The design (built):
 5. **Phones.** The same map full screen; the panel a sheet along the bottom with Import site at its
    top; pinch to zoom; the card a bottom sheet.
 
+## Round 4: the main screen in GlideLine's layout
+
+Round 2 added pieces (the Map panel, the phone sheet, Go to, mounting advice) but the main screen
+kept the old app's shape: a flat bar across the top, a panel nailed to the left edge, the map
+running into the corners, an unlabeled row of tool icons. GlideLine, built on this app's engine,
+reshaped all of that, and its people find their way without a manual. Its layout, in this app's
+dark slate and emerald:
+
+| Part | GlideLine's way, here |
+| --- | --- |
+| Frame | Every part a rounded card floating 10 px in from the window's edge over a dark frame: the bar, the step's panel, the map, the selection's panel |
+| Top bar | The plan's name and its file actions on the left; the steps in the middle as one pill, each its icon and name, the current one lit and a done one ticked; on the right a status chip (GlideLine's "No problems"; here, how many marked spots the cameras cover, which opens Review), Go to, More and Help |
+| Map | The 2D / 3D / camera-wall switch at the map's top right (it was in the top bar), the map's own controls under it |
+| Tool bar | Each tool's icon with its name and key under it, in groups (cameras and spots; what's in their way; notes; the ground; undo), centred in the free part of the map; icons only where there's no room for names (a phone, or a narrow window with both panels open) |
+| Start | A card in the middle of the map: what the app is for, one big way in (Find my property), the other ways under it, and how it works |
+
+Phones keep round 2's layout (a full-width bar, the map under it, the sheet at the bottom).
+
+## Round 5: help where you are (GlideLine's guide and Show me)
+
+Research on in-app help agrees: people don't read manuals, they look for the one control they need,
+and help works best when it takes them there rather than describing where it is. GlideLine's guide
+does that; here, in the same words a homeowner uses:
+
+- **Help** (the ? at the top, More › Help on a phone): every feature once, in chapters that follow the
+  five steps, each in a few plain sentences. A search box finds a topic by the words people use
+  ("infrared", "lens", "fence") as well as its title.
+- **Show me** on each topic: the step opens, the thing it belongs to is picked (your house first), a
+  closed panel is opened, and the control is lit up with a short note beside the panel (not over the
+  controls under it). If there's nothing to pick yet, it says what to add first.
+- **Go to (Ctrl+K)** finds settings as well as cameras, spots and buildings, so "lens" goes straight to
+  the camera's model and lens.
+- **When the photo was taken** is on the import's card ("June 2023 · in leaf"): an old photo explains a
+  missing tree or shed, and the season decides whether the trees a winter survey missed come in from
+  the photo.
+
+## Round 6: the report and what installing takes (request 13)
+
+Research (installer specifications, the IEC 62676-4 pixel-density standard as camera makers and
+design tools explain it, PoE and storage guides, and homeowners' most common mistakes):
+
+- **The camera schedule is the installer's core document**: each camera's number (for labeling
+  its cable), where it goes, its mount, what it watches and where its cable ends. Project
+  specifications ask for a site plan with each camera's field of view and a sign-off of each
+  view with the owner before mounting.
+- **Design to the farthest spot a camera must serve**, in pixels a foot there: about 80 px/ft to
+  identify a face, 40 to recognize, 8 to detect. A design tool shows these per spot, not only as
+  rings.
+- **Power over the cable (PoE) is sized at night**, infrared on, and a supply kept under 80% of its
+  budget; plain PoE (802.3af) gives 12.95 W at the camera, above that needs PoE+.
+- **Homeowners' common mistakes**: not planning power (no battery backup), cameras that show
+  live video but don't record, views that reach into neighbors' windows (privacy zones fix it;
+  audio-recording consent differs by state), never checking the view at night, aiming at the sky
+  or into branches.
+
+What changed:
+
+| Gap the research showed | Now |
+| --- | --- |
+| The printed plan had no north or scale | North arrow and a scale bar of round feet; each camera numbered as in the schedule |
+| A spot said "covered", not by how much | Each spot: how far its best camera is and the pixels a foot it gets there |
+| Nothing said where to aim on site | Each camera's install sheet: mount height and surface, compass bearing and tilt, what's in the middle of its picture, cable length and power, what it covers |
+| Only the daytime picture | Its picture by day and at night (infrared), side by side |
+| The parts list stopped at cameras, recorder and cable | Junction boxes or pole brackets per camera, the PoE budget (PoE+ ports where a camera needs them), a surveillance-rated drive, a battery backup sized to the load, connectors |
+| Neighbors' privacy wasn't raised | A camera whose view takes in a building that isn't yours says so, in its panel and its install sheet, with the fix (a privacy zone) |
+| No steps for the day of the install | "Before you install": walk the site, match each live picture to its view here, check at night, privacy zones and audio laws, confirm it records, label and seal cables, the recorder on battery backup out of sight |
+| Faces at a door seen side-on weren't caught | A camera well round to the side of a door (over 50° off its front) says so, with the fix: mount it more in front |
+| Purple buttons off the app's theme | Emerald throughout; blue stays only for night |
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.

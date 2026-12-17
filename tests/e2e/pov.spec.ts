@@ -42,7 +42,7 @@ test.describe("looking through a camera", () => {
     await expect.poll(() => page.evaluate(() => (window as any).__scpThree().scene.environmentIntensity)).toBeCloseTo(0.55, 2);
     // Midnight at a real place: the sun is down, no photographed sky
     await page.keyboard.press("Escape");
-    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 40.0, lon: -100.0, label: "Springfield" }));
     await page.getByRole("button", { name: "Map settings" }).click();
     await page.getByLabel("Time of day").fill("360"); // 06:00 UTC: about midnight in Illinois
     await page.getByRole("button", { name: "Map settings" }).click();
@@ -59,7 +59,7 @@ test.describe("looking through a camera", () => {
     // 1 am at the site, in June
     await page.clock.setFixedTime(new Date("2026-06-15T06:00:00Z"));
     await page.reload();
-    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 39.78, lon: -89.68, label: "Springfield IL" }));
+    await page.evaluate(() => (window as any).__scpProject().setField("siteLocation", { lat: 40.0, lon: -100.0, label: "Springfield" }));
     await placeWithKey(page, "c", 0.5, 0.5);
     const sunButton = page.getByRole("button", { name: "Map settings" });
     await expect(sunButton).toHaveText(/Afternoon/);
@@ -83,11 +83,12 @@ test.describe("looking through a camera", () => {
     await page.keyboard.press("Enter");
     const look = page.getByTestId("camera-look");
     await expect(look).toBeVisible();
-    // Side panels step aside: the camera's picture gets the whole window
+    // Side panels step aside: the camera's picture gets the whole map card (10 px in from the
+    // window's edges: GlideLine's frame)
     await expect(page.getByRole("complementary", { name: "Steps panel" })).toHaveCount(0);
     await expect(page.getByLabel("Inspector")).toBeHidden();
     const full = (await look.boundingBox())!;
-    expect(full.width).toBeGreaterThan(window.width - 4);
+    expect(full.width).toBeGreaterThan(window.width - 24);
     // Settings slides the camera's panel in; changing the lens there changes the picture
     await page.getByRole("button", { name: "Settings" }).click();
     await expect(page.getByLabel("Inspector")).toBeVisible();
@@ -196,6 +197,20 @@ test.describe("looking through a camera", () => {
     expect(shot.height).toBe(180);
     expect(shot.skyShare).toBeGreaterThan(0.05); // daylight sky at the top
     expect(shot.skyShare).toBeLessThan(0.7); // ground below
+    // Past the site's edge the land goes on from the edge's own heights out to the horizon
+    // (GlideLine's skirt), not a ledge down to a flat disc: shown only in camera pictures
+    const land = await page.evaluate(() => {
+      let m: any = null;
+      (window as any).__scpThree().scene.traverse((o: any) => { if (o.name === "landscape") m = o; });
+      if (!m) return null;
+      const p = m.geometry.getAttribute("position");
+      const ring = p.count / 5, ys: number[] = [];
+      for (let i = 0; i < ring; i++) ys.push(p.getY(i));
+      return { shown: m.visible, edgeRise: Math.max(...ys) - Math.min(...ys), farY: p.getY(p.count - 1) };
+    });
+    expect(land).not.toBeNull();
+    expect(land!.shown).toBe(false); // (back on the map: hidden)
+    expect(land!.edgeRise).toBeGreaterThan(1); // the stub's slope along the edge
   });
 
   test("Night shows the camera's infrared picture: dark beyond its reach, black and white", async ({ page }) => {

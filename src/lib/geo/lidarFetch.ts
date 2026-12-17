@@ -3,7 +3,7 @@
 // (its tiles allow any website). The tiles come down a few at a time and are decoded (laz-perf) and
 // measured in background workers, so the page keeps moving; where there are none, here.
 // public/lidar-index.json lists which surveys cover where (scripts/lidar-index.mjs writes it).
-import { claim, coveredAt, depthFor, findTrees, flownOn, gather, gatherer, leafOnAt, measureSite, mercX, mercY, readTile, siteBox, surveyYear, tilesFor, tilesOver, type Box, type Dem, type Ept, type Gathered, type LazReader, type LidarRef, type LidarTree, type TilePoints } from "../lidar";
+import { claim, coveredAt, findBushes, roofHeights, type LidarBush, depthFor, findTrees, flownOn, gather, gatherer, leafOnAt, measureSite, mercX, mercY, readTile, siteBox, surveyYear, tilesFor, tilesOver, type Box, type Dem, type Ept, type Gathered, type LazReader, type LidarRef, type LidarTree, type TilePoints } from "../lidar";
 import type { LidarJob } from "./lidarWorker";
 
 type P = { x: number; y: number };
@@ -21,6 +21,16 @@ export type LidarSite = {
   trees: LidarTree[];
   /** Whether a survey covered a spot (plan feet): elsewhere the photo's trees still count. */
   covers: (x: number, y: number) => boolean;
+  /** The bare earth it measured (feet, a cell `cell` ft across, north-west first), and whether the
+   * survey covers the whole site (then it's the terrain: about a yard apart, not 30 ft). */
+  ground?: { nx: number; ny: number; cell: number; values: Float32Array };
+  coversAll?: boolean;
+  /** What stands over the ground (ft, the same grid): where a bare survey still saw limbs. */
+  canopy?: { nx: number; ny: number; cell: number; values: Float32Array };
+  /** Bushes (plan feet: x, y, height, radius), and each outline's real eave and ridge heights (ft),
+   * in the order the outlines came (null: no building there in the survey). */
+  bushes?: LidarBush[];
+  roofs?: ({ eaves: number; ridge: number; flat: boolean } | null)[];
 };
 
 export type LidarOptions = {
@@ -112,16 +122,17 @@ const workers = () => {
       return readTile(await lazReader(), new Uint8Array(await get()), ref, box);
     },
     /** The trees from the gathered points. */
-    trees: async (g: Gathered, dem: Dem | null, outlines: P[][], leafOn: boolean | null): Promise<LidarTree[]> => {
+    trees: async (g: Gathered, dem: Dem | null, outlines: P[][], leafOn: boolean | null): Promise<{ trees: LidarTree[]; ground?: LidarSite["ground"]; canopy?: LidarSite["canopy"]; bushes?: LidarBush[]; roofs?: LidarSite["roofs"] }> => {
       if (!broken) {
         // (copied over, not handed over: should the worker stop, it's all still here to do)
         try {
-          return (await run<{ trees: LidarTree[] }>({ kind: "trees", g, dem, outlines, leafOn }, [])).trees;
+          return await run<{ trees: LidarTree[]; ground?: LidarSite["ground"]; canopy?: LidarSite["canopy"]; bushes?: LidarBush[]; roofs?: LidarSite["roofs"] }>({ kind: "trees", g, dem, outlines, leafOn }, []);
         } catch (err) {
           if (!broken) throw err;
         }
       }
-      return findTrees(measureSite(g, { dem, outlines, leafOn }));
+      const m = measureSite(g, { dem, outlines, leafOn });
+      return { trees: findTrees(m), ground: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.ground }, canopy: { nx: m.nx, ny: m.ny, cell: m.cell, values: m.canopy }, bushes: findBushes(m), roofs: outlines.map(o => roofHeights(m, o)) };
     },
     close: () => pool.forEach(s => s.w.terminate())
   };
@@ -200,14 +211,22 @@ export const fetchLidar = async (ref: LidarRef, onProgress: (fraction: number) =
       Promise.resolve(opts.dem ?? null).catch(() => null),
       Promise.resolve(opts.outlines ?? []).catch(() => [] as P[][])
     ]);
-    const trees = await pool.trees(g, dem, outlines, used[0].leafOn);
+    const { trees, ground, canopy, bushes, roofs } = await pool.trees(g, dem, outlines, used[0].leafOn);
     onProgress(1);
+    // (covered all over: every 25 ft across the site, the survey's)
+    let coversAll = true;
+    for (let x = 0; x <= ref.width && coversAll; x += 25) for (let y = 0; y <= ref.height && coversAll; y += 25) if (!coveredAt(g, Math.min(x, ref.width - 1), Math.min(y, ref.height - 1))) coversAll = false;
     const years = [...new Set(used.map(s => s.year).filter(Boolean))];
     return {
       source: `USGS LiDAR${years.length ? ` ${years.join(" and ")}` : ""}`,
       surveys: used,
       trees,
-      covers: (x, y) => coveredAt(g, x, y)
+      covers: (x, y) => coveredAt(g, x, y),
+      ground,
+      canopy,
+      coversAll,
+      bushes,
+      roofs
     };
   } finally {
     pool.close();

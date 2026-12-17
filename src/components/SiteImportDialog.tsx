@@ -2,14 +2,16 @@
 // in (each a switch, with where it comes from), then the map filling in as each part lands, with a
 // checklist of how each went. (The flow is GlideLine's, in this app's look.)
 import { useEffect, useState, type ReactNode } from "react";
-import { Car, Check, ChevronRight, Home, Image as ImageIcon, LoaderCircle, MapPin, Mountain, Pencil, Search, Trees, Warehouse, X } from "lucide-react";
+import { Car, Check, ChevronRight, Home, Route, Image as ImageIcon, LoaderCircle, MapPin, Mountain, Pencil, Search, Trees, Warehouse, X } from "lucide-react";
 import { SitePickerMap, type Arrived } from "./SitePickerMap";
 import type { BuildingCandidate } from "../lib/geo/buildings";
 import { SITE_MAX_WIDTH_FT, selectionFromBounds, type GeoBounds } from "../lib/geo/core";
 import type { PlaceSuggestion } from "../lib/geo/geocode";
 import type { MapImagerySource } from "../lib/geo/imagery";
+import type { PhotoChoice, PhotoSourceId } from "../lib/geo/photoSources";
+import { photoDateText } from "../lib/geo/photoDate";
 
-export type ImportRowId = "photo" | "ground" | "buildings" | "trees" | "cars";
+export type ImportRowId = "photo" | "ground" | "buildings" | "trees" | "cars" | "osm";
 export type ImportRow = { id: ImportRowId; label: string; state: "waiting" | "coming" | "done" | "not-here" | "failed"; source?: string; value?: string };
 /** The import under way: a row for each part, and what it's doing now. */
 export type ImportProgress = { rows: ImportRow[]; text: string; started: number; fraction: number };
@@ -65,8 +67,23 @@ export function SiteImportDialog(p: {
   onCars: (v: boolean) => void;
   buildings: boolean;
   onBuildings: (v: boolean) => void;
+  osm: boolean;
+  onOsm: (v: boolean) => void;
+  /** The measured trees grown by the years since the survey. */
+  growTrees: boolean;
+  onGrowTrees: (v: boolean) => void;
+  /** The measured trees' settings: the smallest brought in (ft; 0: all it finds), their crowns' size. */
+  treeMinFt: number;
+  onTreeMinFt: (v: number) => void;
+  crownScale: number;
+  onCrownScale: (v: number) => void;
   /** The newest LiDAR survey over the frame (null: none; undefined: still looking). */
   survey: { year: number } | null | undefined;
+  /** The photos the frame can have, best first (undefined: still looking), and the one picked
+   * (null: the best). */
+  photos?: PhotoChoice[];
+  photo?: PhotoSourceId | null;
+  onPhoto?: (id: PhotoSourceId | null) => void;
   exaggeration: number;
   onExaggeration: (v: number) => void;
   candidates: BuildingCandidate[];
@@ -225,15 +242,42 @@ export function SiteImportDialog(p: {
     </div>
   );
   const photo = p.imagery !== "streets";
+  // The photo that will come in: the one picked, or the best
+  const photos = p.photos ?? [];
+  const chosen = photos.find(c => c.id === p.photo) ?? photos[0];
+  const photoWhen = (c: PhotoChoice) => [c.date ? photoDateText({ date: c.date, dateTo: c.dateTo }) : "", c.season === "leaf-on" ? "in leaf" : c.season === "leaf-off" ? "trees bare" : ""].filter(Boolean).join(", ");
+  const photoShort = (c: PhotoChoice) => c.label.replace(/ aerial photo| satellite/gi, "").replace(/\s*\(.*\)$/, "");
+  const inches = (c: PhotoChoice) => Math.max(1, Math.round((c.metersPerPx * 100) / 2.54));
+  const photoChoiceEl = p.imagery === "satellite" && photos.length > 1 && (
+    <div className="rounded-xl bg-white/[0.035] p-2" role="radiogroup" aria-label="Which photo" data-testid="photo-choices">
+      <div className="text-[12.5px] font-semibold text-slate-300 px-1 pb-1.5">Which photo</div>
+      <div className="flex flex-col gap-1">
+        {photos.slice(0, 4).map((c, i) => {
+          const on = chosen?.id === c.id;
+          return (
+            <button key={c.id} type="button" role="radio" aria-checked={on} data-photo={c.id} onClick={() => p.onPhoto?.(i === 0 ? null : c.id)}
+              className={`flex items-center gap-2 text-left px-2.5 py-1.5 rounded-lg text-[12.5px] ${on ? "bg-emerald-500/15 ring-1 ring-emerald-400/50 text-slate-50" : "bg-white/[0.04] hover:bg-white/[0.08] text-slate-300"}`}>
+              <span className="flex-1 min-w-0">
+                <span className="font-semibold">{photoShort(c)}</span>
+                {i === 0 && <span className="ml-1.5 text-[10.5px] font-bold uppercase tracking-wide text-emerald-300">Best</span>}
+                <span className="block text-[11.5px] text-slate-400 truncate">{[photoWhen(c), `${inches(c)} in detail`, c.nir ? "infrared" : ""].filter(Boolean).join(" · ")}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
   const treesValue = p.survey === undefined ? "" : p.survey ? `measured from the air · ${p.survey.year || "USGS"} survey` : "from the photo";
   const pills = (
     <div className="flex flex-wrap gap-2" data-testid="import-what" data-here={p.survey === undefined ? "looking" : "ready"}>
       {p.imagery === "keep"
         ? <Pill testid="photo" icon={<ImageIcon size={15} />} label="Your own map" on fixed />
-        : <Pill testid="photo" icon={<ImageIcon size={15} />} label={photo ? "Photo" : "Street map"} value={photo ? "satellite" : "OpenStreetMap"} aria={photo ? "Photo (satellite): switch to a street map" : "Street map: switch to the satellite photo"} on onChange={() => p.onImagery(photo ? "streets" : "satellite")} />}
+        : <Pill testid="photo" icon={<ImageIcon size={15} />} label={photo ? "Photo" : "Street map"} value={photo ? (chosen ? [photoShort(chosen), chosen.date ? photoWhen(chosen) : ""].filter(Boolean).join(" · ") : "satellite") : "OpenStreetMap"} aria={photo ? "Photo (satellite): switch to a street map" : "Street map: switch to the satellite photo"} on onChange={() => p.onImagery(photo ? "streets" : "satellite")} />}
       <Pill testid="ground" icon={<Mountain size={15} />} label="Ground" on fixed />
       <Pill testid="buildings" icon={<Warehouse size={15} />} label="Buildings" value={p.buildings && p.candidates.length ? `${kept} of ${p.candidates.length}` : undefined} on={p.buildings} onChange={p.onBuildings} aria="3D buildings" />
       <Pill testid="trees" icon={<Trees size={15} />} label="Trees" value={p.trees ? treesValue : undefined} on={p.trees} onChange={p.onTrees} aria="Place trees (measured from the air, or from the photo)" />
+      <Pill testid="osm" icon={<Route size={15} />} label="Roads, paths and more" value="OpenStreetMap" on={p.osm} onChange={p.onOsm} aria="Roads, driveways, sidewalks, parking, water, fences and mapped trees (OpenStreetMap)" />
       <Pill testid="cars" icon={<Car size={15} />} label="Parked cars" value="experimental" on={p.cars} onChange={p.onCars} aria="Place parked cars from the photo (experimental)" />
     </div>
   );
@@ -251,6 +295,35 @@ export function SiteImportDialog(p: {
           </div>
           <p className="mt-1">Real is best for true camera views; taller shows gentle slopes.</p>
         </div>
+        {p.survey && p.survey.year > 0 && (
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" className="mt-0.5 accent-emerald-500" checked={p.growTrees} onChange={e => p.onGrowTrees(e.target.checked)} aria-label="Grow the measured trees to today" />
+            <span><span className="font-semibold text-slate-200">Grow the measured trees to today</span><br />The survey was flown in {p.survey.year}; trees have grown since (about 2 ft a year while young).</span>
+          </label>
+        )}
+        {p.survey && (
+          <div data-testid="measured-trees">
+            <div className="font-semibold text-slate-200 mb-1">Measured trees</div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-24 shrink-0">Smallest</span>
+              <div className="grid grid-cols-4 gap-1 flex-1" role="radiogroup" aria-label="Smallest measured tree">
+                {[0, 20, 25, 30].map(v => (
+                  <button type="button" role="radio" aria-checked={p.treeMinFt === v} key={v} onClick={() => p.onTreeMinFt(v)}
+                    className={`py-1 rounded-lg text-[11px] font-semibold ${p.treeMinFt === v ? "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/50" : "bg-white/[0.05] text-slate-300 hover:bg-white/10"}`}>{v ? `${v} ft` : "All"}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-24 shrink-0">Crowns</span>
+              <div className="grid grid-cols-3 gap-1 flex-1" role="radiogroup" aria-label="Measured crowns">
+                {[[0.8, "Smaller"], [1, "As measured"], [1.2, "Fuller"]].map(([v, l]) => (
+                  <button type="button" role="radio" aria-checked={p.crownScale === v} key={String(v)} onClick={() => p.onCrownScale(v as number)}
+                    className={`py-1 rounded-lg text-[11px] font-semibold ${p.crownScale === v ? "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/50" : "bg-white/[0.05] text-slate-300 hover:bg-white/10"}`}>{l}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         <div>
           <div className="font-semibold text-slate-200 mb-1">Your own map image</div>
           <p>A screenshot of your property, north up. Draw the frame round the same area and the ground and buildings line up with it.</p>
@@ -265,7 +338,7 @@ export function SiteImportDialog(p: {
           <p>A DEM GeoTIFF from the <a className="text-emerald-300 underline" href="https://apps.nationalmap.gov/downloader/" target="_blank" rel="noreferrer">USGS National Map</a>, after the site is in. It snaps into place.</p>
           <button type="button" onClick={p.onUploadDem} className="mt-1.5 w-full py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/10 text-slate-200 font-semibold">Upload elevation GeoTIFF</button>
         </div>
-        <p className="text-[11px] leading-relaxed text-slate-500">Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown). Maps are north up.</p>
+        <p className="text-[11px] leading-relaxed text-slate-500">Free public data, no account: imagery © Esri/Maxar or © OpenStreetMap; elevation from USGS 3DEP (US) or AWS Terrain Tiles; buildings © OpenStreetMap contributors; trees measured by USGS 3DEP LiDAR (US, where flown); roads, paths, fences and water © OpenStreetMap contributors and OpenFreeMap; creeks and ponds from USGS The National Map, 3D Hydrography Program (US). Maps are north up.</p>
       </div>
     </details>
   );
@@ -347,6 +420,7 @@ export function SiteImportDialog(p: {
       {buildingsEl}
       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mt-1">What comes in</div>
       {pills}
+      {photoChoiceEl}
       {errorEl}
       {p.again && <p className="text-[12px] text-amber-200/90" data-testid="import-again">Replaces the map, ground and imported buildings and trees. Your cameras and edits stay.</p>}
       {!narrow && goBtn}

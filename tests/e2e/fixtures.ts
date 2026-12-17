@@ -6,7 +6,7 @@ import { readFileSync } from "fs";
 // Offline stubs for every external service the app uses, so tests are fast and deterministic.
 // ---------------------------------------------------------------------------------------------
 
-export const SITE = { lat: 39.78073, lon: -89.68103, label: "123 Main St, Springfield, IL, 00000" };
+export const SITE = { lat: 40.0, lon: -100.0, label: "123 Main St, Springfield, 00000" };
 
 const cors = { "access-control-allow-origin": "*" };
 const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json", ...cors }, body: JSON.stringify(body) });
@@ -130,6 +130,11 @@ export async function stubNetwork(page: Page) {
     route.fulfill(png(cached(`i${z}/${x}/${y}`, () => imageryTile(z, x, y))));
   });
   await page.route(/\/tilemap\//, route => route.fulfill(json({ adjusted: false, data: [0] })));
+  // Esri's record of its photo: taken in June 2023 by a satellite (made-up, the same everywhere)
+  await page.route(/metadata\.maptiles\.arcgis\.com\/arcgis\/rest\/services\?/, route => route.fulfill(json({ services: [{ name: "World_Imagery_Metadata_2024_r1" }, { name: "World_Imagery_Metadata_2025_r1" }] })));
+  await page.route(/World_Imagery_Metadata_2025_r1\/MapServer\/\d+\/query/, route =>
+    route.fulfill(json({ features: [{ attributes: { SRC_DATE: "20230614", SRC_RES: 0.3, SRC_DESC: "WV03" } }] }))
+  );
   // No LiDAR survey over the test site unless a test asks for one (withLidar).
   await page.route(/lidar-index\.json$/, route => route.fulfill(json({ base: "", surveys: [] })));
   // Statewide ortho + USGS: simulate "unavailable" so the fallbacks are exercised.
@@ -272,7 +277,130 @@ export async function placeWithKey(page: Page, key: string, fx: number, fy: numb
 /** A LiDAR survey over the test site: a made-up one (tests/fixtures/lidar, see make.py: gently
  * sloping ground and a few trees of known height and crown), listed in the app's index of surveys
  * and served from where USGS keeps them on AWS. */
-export const LIDAR_SURVEY = "IL_TestCounty_2021";
+export const LIDAR_SURVEY = "XX_TestCounty_2021";
+/** A made-up neighborhood mapped round the test site (meters east and north of it, roughly): the road
+ * out front with its sidewalk, the driveway up to the house, a board fence along the back, a hedge
+ * down the west side, a pond, a parking lot, a mapped tree, a little wood and a street light. */
+export const OSM_SCENE = {
+  roadLat: SITE.lat - 0.00033,
+  sidewalkLat: SITE.lat - 0.00026,
+  drivewayLon: SITE.lon + 0.00022,
+  fenceLat: SITE.lat + 0.00032,
+  hedgeLon: SITE.lon - 0.0006,
+  pond: { lat: SITE.lat + 0.0002, lon: SITE.lon + 0.0005, d: 0.00006 },
+  lot: { lat: SITE.lat + 0.0002, lon: SITE.lon - 0.0004, d: 0.00005 },
+  tree: { lat: SITE.lat + 0.0001, lon: SITE.lon - 0.0002 },
+  woods: { lat: SITE.lat - 0.00005, lon: SITE.lon + 0.00058, d: 0.0001 }
+};
+const osmScene = () => {
+  const S = OSM_SCENE, g = (pts: number[][]) => pts.map(([lat, lon]) => ({ lat, lon }));
+  const way = (tags: Record<string, string>, pts: number[][]) => ({ type: "way", tags, geometry: g(pts) });
+  return {
+    elements: [
+      way({ highway: "residential", lanes: "2", name: "Main Street" }, [[S.roadLat, SITE.lon - 0.0009], [S.roadLat, SITE.lon + 0.0009]]),
+      way({ highway: "footway", footway: "sidewalk" }, [[S.sidewalkLat, SITE.lon - 0.0009], [S.sidewalkLat, SITE.lon + 0.0009]]),
+      // (a crossing: drawn as part of the road, not brought in)
+      way({ highway: "footway", footway: "crossing" }, [[S.sidewalkLat, SITE.lon - 0.0003], [S.roadLat - 0.0001, SITE.lon - 0.0003]]),
+      way({ highway: "service", service: "driveway" }, [[S.roadLat, S.drivewayLon], [SITE.lat - 0.00012, S.drivewayLon]]),
+      way({ barrier: "fence", fence_type: "wood", height: "1.8" }, [[S.fenceLat, SITE.lon - 0.0005], [S.fenceLat, SITE.lon + 0.0001]]),
+      way({ barrier: "hedge" }, [[SITE.lat - 0.0002, S.hedgeLon], [SITE.lat + 0.0003, S.hedgeLon]]),
+      way({ natural: "water" }, square(S.pond.lat, S.pond.lon, S.pond.d)),
+      way({ amenity: "parking", surface: "asphalt" }, square(S.lot.lat, S.lot.lon, S.lot.d)),
+      way({ natural: "wood" }, square(S.woods.lat, S.woods.lon, S.woods.d)),
+      { type: "node", lat: S.tree.lat, lon: S.tree.lon, tags: { natural: "tree", height: "12", leaf_type: "broadleaved" } },
+      { type: "node", lat: S.roadLat + 0.00004, lon: SITE.lon - 0.0001, tags: { highway: "street_lamp" } }
+    ]
+  };
+};
+
+/** A tiny Mapbox Vector Tile written by hand (GlideLine's test's writer): layers of features, each
+ * its tags (key, value index pairs), type (2 line, 3 polygon) and geometry commands. */
+export const mvtTile = (layers: { name: string; keys: string[]; values: string[]; feats: { tags: number[]; type: number; geom: number[] }[] }[]) => {
+  const varint = (n: number) => { const out: number[] = []; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n = Math.floor(n / 128); } out.push(n); return out; };
+  const field = (num: number, type: number, body: number[]) => [...varint(num * 8 + type), ...(type === 2 ? varint(body.length) : []), ...body];
+  const str = (t: string) => [...new TextEncoder().encode(t)];
+  const packed = (nums: number[]) => nums.flatMap(varint);
+  return new Uint8Array(layers.flatMap(l => field(3, 2, [
+    ...field(1, 2, str(l.name)),
+    ...l.feats.flatMap(f => field(2, 2, [...field(2, 2, packed(f.tags)), ...field(3, 0, varint(f.type)), ...field(4, 2, packed(f.geom))])),
+    ...l.keys.flatMap(k => field(3, 2, str(k))),
+    ...l.values.flatMap(v => field(4, 2, field(1, 2, str(v)))),
+    ...field(5, 0, varint(4096))
+  ])));
+};
+/** Geometry commands for a tile: [command (1 move, 2 line), points] in tile units (0..4096). */
+export const mvtGeom = (cmds: [number, [number, number][]][]) => {
+  const zz = (n: number) => (n < 0 ? -n * 2 - 1 : n * 2);
+  const out: number[] = [];
+  let x = 0, y = 0;
+  for (const [cmd, pts] of cmds) {
+    out.push((pts.length << 3) | cmd);
+    for (const [px, py] of pts) { out.push(zz(px - x), zz(py - y)); x = px; y = py; }
+  }
+  return out;
+};
+
+/** Every Overpass server busy: what's mapped comes from OpenFreeMap's tiles, here one with a road
+ * across it 120 ft south of the test site's middle. */
+export async function withTilesOnly(page: Page) {
+  await page.route(/overpass/, route => (/highway/.test(decodeURIComponent(route.request().postData() ?? "")) ? route.abort() : route.fallback()));
+  const n = 2 ** 14, tx = ((SITE.lon + 180) / 360) * n, lr = (SITE.lat * Math.PI) / 180;
+  const tyF = ((1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2) * n;
+  // (120 ft south, in tile units: a tile is 2,446 m across at zoom 14 on the equator, times cos(lat))
+  const tileM = (40075016.686 / n) * Math.cos(lr), y = Math.round((tyF - Math.floor(tyF)) * 4096 + (120 / 3.28084 / tileM) * 4096);
+  const tile = mvtTile([{ name: "transportation", keys: ["class", "name"], values: ["minor", "Tile Road"], feats: [{ tags: [0, 0, 1, 1], type: 2, geom: mvtGeom([[1, [[0, y]]], [2, [[4096, y]]]]) }] }]);
+  await page.route(/tiles\.openfreemap\.org\/planet$/, route => route.fulfill(json({ tiles: ["https://tiles.openfreemap.org/planet/t/{z}/{x}/{y}.pbf"] })));
+  await page.route(/tiles\.openfreemap\.org\/planet\/t\/14\/(\d+)\/(\d+)\.pbf/, route => {
+    const [, x, ty] = route.request().url().match(/\/14\/(\d+)\/(\d+)\.pbf/)!.map(Number);
+    if (x !== Math.floor(tx) || ty !== Math.floor(tyF)) return route.fulfill({ status: 204, headers: cors, body: "" });
+    return route.fulfill({ status: 200, headers: { "content-type": "application/x-protobuf", ...cors }, body: Buffer.from(tile) });
+  });
+}
+
+/** An oval pond on the made-up federal aerial photo (its middle and half-widths, meters east and
+ * north of the site's middle). */
+export const NAIP_POND = { east: 40, north: 22, re: 11, rn: 8 } as const;
+
+/** The federal aerial photo service (NAIP) over the test site: taken in July 2024, 60 cm a pixel,
+ * with its near-infrared band. Its pictures are lawn with a pond (NAIP_POND): dark blue in color,
+ * and dark in the infrared, where the lawn is bright. Made up, the same anywhere. */
+export async function withNaip(page: Page) {
+  const naip = /imagery\.nationalmap\.gov\/arcgis\/rest\/services\/USGSNAIPPlus\/ImageServer/;
+  await page.route(new RegExp(naip.source + "\\/getSamples"), route =>
+    route.fulfill(json({ samples: [1, 2, 3, 4, 5].map(k => ({ rasterId: k, value: "90 120 70 200", attributes: { acquisition_date: Date.UTC(2024, 6, 10), resolution_value: 0.6, resolution_units: "Meters", Name: "m_test_20240710", Year: 2024 } })) }))
+  );
+  await page.route(new RegExp(naip.source + "\\/exportImage"), route => {
+    const q = new URL(route.request().url()).searchParams;
+    const [x0, y0, x1, y1] = q.get("bbox")!.split(",").map(Number);
+    const [w, h] = q.get("size")!.split(",").map(Number);
+    const nirBand = q.get("bandIds") === "3";
+    const R = 6378137, cosLat = Math.cos((SITE.lat * Math.PI) / 180);
+    const data = new Uint8Array(w * h * 4);
+    for (let py = 0; py < h; py++) {
+      const my = y1 - ((py + 0.5) / h) * (y1 - y0);
+      const lat = (Math.atan(Math.sinh(my / R)) * 180) / Math.PI;
+      for (let px = 0; px < w; px++) {
+        const lon = ((x0 + ((px + 0.5) / w) * (x1 - x0)) / R) * (180 / Math.PI);
+        const e = (lon - SITE.lon) * M_PER_DEG * cosLat, nn = (lat - SITE.lat) * M_PER_DEG;
+        const pond = ((e - NAIP_POND.east) / NAIP_POND.re) ** 2 + ((nn - NAIP_POND.north) / NAIP_POND.rn) ** 2 < 1;
+        const t = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453, n = (t - Math.floor(t) - 0.5) * 20;
+        const col = nirBand ? (pond ? [25, 25, 25] : [190 + n, 190 + n, 190 + n]) : pond ? [30, 55, 85] : [85 + n, 125 + n, 62 + n * 0.5];
+        const i = (py * w + px) * 4;
+        data[i] = col[0]; data[i + 1] = col[1]; data[i + 2] = col[2]; data[i + 3] = 255;
+      }
+    }
+    route.fulfill(png(encode({ width: w, height: h, data, channels: 4, depth: 8 })));
+  });
+}
+
+/** Serves the made-up neighborhood (OSM_SCENE) to the import's OpenStreetMap query. */
+export async function withOsm(page: Page) {
+  await page.route(/overpass/, route => {
+    if (!/highway/.test(decodeURIComponent(route.request().postData() ?? ""))) return route.fallback();
+    return route.fulfill(json(osmScene()));
+  });
+}
+
 export async function withLidar(page: Page) {
   const dir = new URL("../fixtures/lidar/", import.meta.url);
   const file = (name: string) => readFileSync(new URL(name, dir));

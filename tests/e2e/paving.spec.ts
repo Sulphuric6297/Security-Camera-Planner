@@ -48,6 +48,38 @@ base.describe("paving on the ground (pure logic)", () => {
     baseExpect(clipToBox(tri, 20, 20, 30, 30)).toHaveLength(0);
   });
 
+  base("a pond lies level on sloping ground (at its highest ground, so none shows through); a stream runs down with it", () => {
+    const ground = (x: number) => x / 10;
+    const heights = (pv: PavingItem) => {
+      const ys: number[] = [];
+      createPaving(pv, x => ground(x), 20).traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.name === "pond-water") { const p = m.geometry.getAttribute("position"); for (let i = 0; i < p.count; i++) ys.push(p.getY(i) + m.position.y); } });
+      return ys;
+    };
+    const pond = createItem("paving", 50, 60, { pavingKind: "water" }) as PavingItem;
+    const ys = heights(pond);
+    baseExpect(ys.length).toBeGreaterThan(2);
+    baseExpect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.01);
+    // (the pond is 30 ft wide: its east bank is 1.5 ft above its middle; the water is up there)
+    baseExpect(Math.min(...ys)).toBeGreaterThan(ground(50 + 15) - 0.01);
+    const stream = { ...pond, ...createItem("paving", 50, 60, { pavingKind: "road" }), kind: "water" } as PavingItem;
+    const sy = heights(stream);
+    baseExpect(Math.max(...sy) - Math.min(...sy)).toBeGreaterThan(0.5);
+  });
+
+  base("a power line: wooden poles at least every 160 ft and three wires sagging between them", () => {
+    const line = { ...(createItem("paving", 0, 0, { pavingKind: "power" }) as PavingItem) };
+    // 300 ft long: its two ends and a pole between them
+    const g = createPaving(line, () => 0, 20);
+    const poles = g.children.filter(o => (o as THREE.Mesh).geometry?.type === "CylinderGeometry" && ((o as THREE.Mesh).geometry as THREE.CylinderGeometry).parameters.height > 20);
+    baseExpect(poles.length).toBe(3);
+    const wires = g.getObjectByName("power-wires") as THREE.LineSegments;
+    const pos = wires.geometry.getAttribute("position");
+    const ys = Array.from({ length: pos.count }, (_, i) => pos.getY(i));
+    // (30 ft poles: the wires near the top, lowest mid-span)
+    baseExpect(Math.max(...ys)).toBeGreaterThan(31);
+    baseExpect(Math.min(...ys)).toBeLessThan(30);
+  });
+
   base("a driveway follows a sloping ground, faces up and covers exactly its shape", () => {
     const pv = { ...(createItem("paving", 50, 60, { pavingKind: "driveway" }) as PavingItem), rotation: 30 };
     // Ground rising 1 ft for every 10 ft east
@@ -142,8 +174,9 @@ test.describe("paving in the app", () => {
     await page.mouse.down();
     await page.mouse.move(cc.x + (wc.x - cc.x) * 1.5, cc.y + (wc.y - cc.y) * 1.5, { steps: 6 });
     await page.mouse.up();
+    // (read once the drag has been kept: right after the mouse is let go it may not be yet)
+    await expect.poll(async () => (await itemsOfType(page, "paving"))[0].pathWidth).toBeGreaterThan(15);
     const [wide] = await itemsOfType(page, "paving");
-    expect(wide.pathWidth).toBeGreaterThan(15);
     expect(wide.pathWidth).toBeLessThan(21);
     // As a free shape it keeps its outline, now with corners to drag; and back to a path
     await inspector.getByRole("group", { name: "Paving shape" }).getByRole("button", { name: "Free shape" }).click();

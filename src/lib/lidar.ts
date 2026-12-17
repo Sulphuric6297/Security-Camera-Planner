@@ -157,6 +157,8 @@ const BLOCK_FULL = 40;
 export type Gathered = {
   width: number; height: number; cell: number; nx: number; ny: number;
   top1: Float32Array; topV: Float32Array; low: Float32Array; ground: Float32Array;
+  /** The highest return of any kind, two cells to one (a roof's top, for its height). */
+  surface: Float32Array; snx: number; sny: number;
   nUp: Uint8Array; nMulti: Uint8Array; nGround: Uint8Array; building: Uint8Array;
   bx: number; by: number; owner: Uint8Array; count: Uint32Array;
   classes: number[]; times: number[][];
@@ -167,10 +169,11 @@ export type Gathered = {
 export const gatherer = (width: number, height: number, cell = 2): Gathered => {
   cell = Math.max(cell, Math.ceil(Math.sqrt((width * height) / 4e6) * 2) / 2);
   const nx = Math.max(1, Math.ceil(width / cell)), ny = Math.max(1, Math.ceil(height / cell)), n = nx * ny;
-  const bx = Math.ceil(nx / BLOCK), by = Math.ceil(ny / BLOCK);
+  const snx = Math.ceil(nx / 2), sny = Math.ceil(ny / 2), bx = Math.ceil(nx / BLOCK), by = Math.ceil(ny / BLOCK);
   return {
     width, height, cell, nx, ny,
     top1: new Float32Array(n).fill(-Infinity), topV: new Float32Array(n).fill(-Infinity), low: new Float32Array(n).fill(Infinity), ground: new Float32Array(n).fill(Infinity),
+    surface: new Float32Array(snx * sny).fill(-Infinity), snx, sny,
     nUp: new Uint8Array(n), nMulti: new Uint8Array(n), nGround: new Uint8Array(n), building: new Uint8Array(n),
     bx, by, owner: new Uint8Array(bx * by), count: new Uint32Array(bx * by),
     classes: new Array(32).fill(0), times: []
@@ -198,6 +201,8 @@ export const gather = (g: Gathered, p: TilePoints, survey = 1) => {
     }
     // (noise, water, wires and the like stand for nothing here)
     if (cls !== 1 && cls !== 3 && cls !== 4 && cls !== 5 && cls !== 6) continue;
+    const s = (j >> 1) * g.snx + (i >> 1);
+    if (z > g.surface[s]) g.surface[s] = z;
     if (cls === 6) { g.building[c] = 1; continue; }
     if (cls === 1) { if (z > g.top1[c]) g.top1[c] = z; }
     else if (z > g.topV[c]) g.topV[c] = z;
@@ -427,9 +432,13 @@ const dilate = (mask: Uint8Array, nx: number, ny: number, r: number) => {
 export type Measured = {
   nx: number; ny: number; cell: number; width: number; height: number;
   ground: Float32Array; canopy: Float32Array; nUp: Uint8Array; nMulti: Uint8Array; nGround: Uint8Array;
-  leafOn: boolean | null; roofs: Uint8Array;
+  surface: Float32Array; snx: number; sny: number; leafOn: boolean | null; roofs: Uint8Array;
   /** The survey told what grows apart (its vegetation classes). */
   sorted: boolean;
+  /** What grows low, 2 to 25 ft up (tenths of a foot; 0: nothing, or a roof): for the bushes. */
+  shrub: Uint8Array;
+  /** Where the survey sorted a point as a building's (class 6). */
+  bldg: Uint8Array;
 };
 
 export const measureSite = (g: Gathered, opts: { dem?: Dem | null; outlines?: P[][]; leafOn?: boolean | null } = {}): Measured => {
@@ -474,7 +483,9 @@ export const measureSite = (g: Gathered, opts: { dem?: Dem | null; outlines?: P[
   for (let c = 0; c < n; c++) if (!near[c]) canopy[c] = 0;
   // (the survey's own season first, then the one it was said to fly in)
   const leafOn = leafOnAt(flownOn(g.times[0] ?? [])) ?? opts.leafOn ?? null;
-  return { nx, ny, cell, width: g.width, height: g.height, ground, canopy, nUp: g.nUp, nMulti: g.nMulti, nGround: g.nGround, leafOn, roofs, sorted };
+  const shrub = new Uint8Array(n);
+  for (let c = 0; c < n; c++) if (!roofs[c] && h[c] >= 2 && h[c] <= 25) shrub[c] = Math.round(h[c] * 10);
+  return { nx, ny, cell, width: g.width, height: g.height, ground, canopy, nUp: g.nUp, nMulti: g.nMulti, nGround: g.nGround, surface: g.surface, snx: g.snx, sny: g.sny, leafOn, roofs, sorted, shrub, bldg: g.building };
 };
 
 /** Roofs in a survey that didn't sort them out: cells 6 ft and more up where, over 10 ft round,
@@ -780,3 +791,133 @@ const blur = (v: Float32Array, nx: number, ny: number, r: number) => {
 /** A survey's year from its name: "…_2019", or USGS's newer work codes ("KY_Western_1_A22": 2022). */
 export const surveyYear = (name: string) =>
   Math.max(0, ...(name.match(/(19|20)\d\d/g) ?? []).map(Number), ...[...name.matchAll(/(?:^|_)[A-Z](\d\d)(?=_|$)/g)].map(m => 2000 + Number(m[1])));
+
+/** The survey's own bare earth (about a yard apart) as the terrain grid's heights (GlideLine's):
+ * each grid point the mean of the cells within about 3 ft, as feet above the site's lowest point,
+ * keyed "x,y" (feet from the site's north-west corner, every `grid` ft). */
+export const groundOnGrid = (m: { nx: number; ny: number; cell: number; ground: Float32Array }, width: number, height: number, grid: number) => {
+  const reach = Math.max(1, Math.round(3 / m.cell));
+  const at = (x: number, y: number) => {
+    const i = Math.floor(x / m.cell), j = Math.floor(y / m.cell);
+    let s = 0, k = 0;
+    for (let b = j - reach; b <= j + reach; b++) for (let a = i - reach; a <= i + reach; a++) {
+      if (a < 0 || b < 0 || a >= m.nx || b >= m.ny) continue;
+      const v = m.ground[b * m.nx + a];
+      if (!Number.isFinite(v)) continue;
+      s += v;
+      k++;
+    }
+    return k ? s / k : NaN;
+  };
+  const raw: [string, number][] = [];
+  let lo = Infinity, hi = -Infinity;
+  for (let x = 0; x <= width + 1e-6; x += grid) for (let y = 0; y <= height + 1e-6; y += grid) {
+    const v = at(x, y);
+    if (!Number.isFinite(v)) continue;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    raw.push([`${Math.round(x)},${Math.round(y)}`, v]);
+  }
+  const heights: Record<string, number> = {};
+  for (const [k, v] of raw) if (Math.abs(v - lo) > 0.001) heights[k] = Math.round((v - lo) * 100) / 100;
+  return { heights, min: lo, max: hi, points: raw.length };
+};
+
+export type LidarBush = [x: number, y: number, height: number, radius: number];
+
+/** The bushes: clumps of low growth (3 to 15 ft) out from under the trees' crowns, round (no more
+ * than two and a half times as long as wide: a hedge or a fence line is longer) and 3 to 24 ft
+ * across, that the laser partly went through (what grows lets some of it on to the ground; a car,
+ * a shed or a stack of something doesn't), or that the survey itself sorted as growing. */
+export const findBushes = (m: Pick<Measured, "nx" | "ny" | "cell" | "canopy" | "shrub" | "nUp" | "nMulti" | "sorted">): LidarBush[] => {
+  const { nx, ny, cell, canopy, shrub } = m, n = nx * ny;
+  // (a survey measured before bushes were looked for)
+  if (!shrub) return [];
+  const on = (c: number) => shrub[c] >= 30 && shrub[c] <= 150 && canopy[c] <= 0;
+  const seen = new Uint8Array(n), out: LidarBush[] = [];
+  const stack: number[] = [];
+  for (let s0 = 0; s0 < n; s0++) {
+    if (seen[s0] || !on(s0)) continue;
+    // (one clump: every low cell joined to it, corners too)
+    let N = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, top = 0, up = 0, multi = 0, tall = false;
+    seen[s0] = 1;
+    stack.push(s0);
+    while (stack.length) {
+      const c = stack.pop()!, i = c % nx, j = (c - i) / nx;
+      N++; sx += i; sy += j; sxx += i * i; syy += j * j; sxy += i * j;
+      top = Math.max(top, shrub[c]); up += m.nUp[c]; multi += m.nMulti[c];
+      for (let b = Math.max(0, j - 1); b <= Math.min(ny - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(nx - 1, i + 1); a++) {
+        const d = b * nx + a;
+        if (seen[d]) continue;
+        // (a clump that runs on into a tree's crown or something taller is part of that)
+        if (shrub[d] > 150 || canopy[d] > 0) tall = true;
+        if (!on(d)) continue;
+        seen[d] = 1;
+        stack.push(d);
+      }
+      if (N > 4000) break;
+    }
+    if (tall || N > 4000) continue;
+    // (its cells reach a cell past the clump all round: the highest within a cell of each)
+    const r = Math.sqrt((N * cell * cell) / Math.PI) - cell;
+    if (r < 1.5 || r > 12) continue;
+    const ax = sx / N, ay = sy / N, vxx = sxx / N - ax * ax, vyy = syy / N - ay * ay, vxy = sxy / N - ax * ay;
+    const mid = (vxx + vyy) / 2, dev = Math.sqrt(Math.max(0, ((vxx - vyy) / 2) ** 2 + vxy * vxy));
+    if (Math.sqrt(Math.max(0, mid + dev)) > 2.5 * Math.sqrt(Math.max(1e-6, mid - dev))) continue;
+    // (and what grows lets part of the laser through: a post, a lamp, a car or a sign doesn't)
+    if (multi < up * (m.sorted ? 0.08 : 0.3)) continue;
+    out.push([Math.round((ax + 0.5) * cell * 10) / 10, Math.round((ay + 0.5) * cell * 10) / 10, Math.round(top) / 10, Math.round(r * 10) / 10]);
+  }
+  return out;
+};
+
+const insideRing = (p: P, ring: P[]) => {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+};
+const segDist = (p: P, a: P, b: P) => {
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y);
+};
+
+/** A building's real heights from the survey (GlideLine's): its eaves (the lowest tenth of its roof's
+ * returns above the ground) and its ridge (the highest tenth), and whether it's flat; null where the
+ * survey shows no building there. Outline in plan feet. */
+export const roofHeights = (m: Pick<Measured, "nx" | "ny" | "cell" | "ground" | "surface" | "snx" | "sny">, outline: P[]) => {
+  if (outline.length < 3) return null;
+  const sc = m.cell * 2, hs: number[] = [];
+  const b = { minX: Math.min(...outline.map(q => q.x)), maxX: Math.max(...outline.map(q => q.x)), minY: Math.min(...outline.map(q => q.y)), maxY: Math.max(...outline.map(q => q.y)) };
+  for (let j = Math.max(0, Math.floor(b.minY / sc)); j <= Math.min(m.sny - 1, Math.floor(b.maxY / sc)); j++)
+    for (let i = Math.max(0, Math.floor(b.minX / sc)); i <= Math.min(m.snx - 1, Math.floor(b.maxX / sc)); i++) {
+      const p = { x: (i + 0.5) * sc, y: (j + 0.5) * sc };
+      if (!insideRing(p, outline) || outline.some((q, k) => segDist(p, q, outline[(k + 1) % outline.length]) < sc)) continue;
+      const top = m.surface[j * m.snx + i], gi = Math.min(m.nx - 1, i * 2), gj = Math.min(m.ny - 1, j * 2);
+      if (Number.isFinite(top)) hs.push(top - m.ground[gj * m.nx + gi]);
+    }
+  if (hs.length < 4) return null;
+  hs.sort((a, c) => a - c);
+  const at = (q: number) => hs[Math.min(hs.length - 1, Math.floor(hs.length * q))];
+  // (mostly lower than a shed's walls: the ground, or a lawn where the building is now)
+  if (at(0.5) < 6) return null;
+  const eaves = Math.max(6, at(0.1)), ridge = Math.max(eaves, at(0.9));
+  return { eaves: Math.min(80, eaves), ridge: Math.min(100, ridge), flat: ridge - eaves < 2.5 };
+};
+
+/** A measured tree grown `years` years (GlideLine's): each year it grows less the nearer it is to a
+ * tree's full height (small trees fastest, about 2 to 2½ ft a year; tall ones hardly), its crown
+ * widening with it. Conifers grow a little slower, and taller. */
+export const grownTree = (t: LidarTree, years: number): LidarTree => {
+  const [x, y, h0, r0, conifer] = t;
+  const full = conifer ? 120 : 100, fast = conifer ? 2.2 : 2.6, widen = 0.8;
+  let h = h0, r = r0;
+  for (let i = 0; i < Math.round(years); i++) {
+    const h2 = h + fast * Math.max(0, 1 - h / full) ** 1.5;
+    r *= (h2 / Math.max(1, h)) ** widen;
+    h = h2;
+  }
+  return [x, y, Math.round(h * 10) / 10, Math.round(r * 10) / 10, conifer];
+};

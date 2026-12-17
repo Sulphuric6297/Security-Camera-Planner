@@ -196,13 +196,13 @@ test.describe("trees and cars from the photo", () => {
   });
 
   test("a real satellite photo of a parking lot: most cars found, few on empty stalls, trees or planters", () => {
-    // WorldView-3 photo of a Las Vegas shopping-centre lot (SpaceNet, CC BY-SA 4.0), hand-labelled:
+    // A real satellite photo of a parking lot (SpaceNet, CC BY-SA 4.0), hand-labelled:
     // see tests/fixtures/aerial/README.md.
     const dir = "tests/fixtures/aerial/";
-    const truth = JSON.parse(readFileSync(dir + "vegas-parking-lot.json", "utf8")) as {
+    const truth = JSON.parse(readFileSync(dir + "parking-lot.json", "utf8")) as {
       metersPerPx: number; cars: [number, number][]; emptyZones: Record<string, [number, number, number, number]>;
     };
-    const png = decode(readFileSync(dir + "vegas-parking-lot.png"));
+    const png = decode(readFileSync(dir + "parking-lot.png"));
     const data = new Uint8ClampedArray(png.width * png.height * 4);
     for (let i = 0; i < png.width * png.height; i++) {
       for (let k = 0; k < 3; k++) data[i * 4 + k] = png.data[i * png.channels + k];

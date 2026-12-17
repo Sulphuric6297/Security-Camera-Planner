@@ -1,5 +1,5 @@
 {
-  "image": "vegas-parking-lot.png",
+  "image": "parking-lot.png",
   "metersPerPx": 0.3,
   "note": "Hand-labelled. cars: centers of the cars that are clearly visible (some dark cars in deep shade are left out, so detections there count neither way). emptyZones: [x0, y0, x1, y1] boxes with no car in them (bare stalls, tree crowns, planters, a curb, a cart corral).",
   "cars": [

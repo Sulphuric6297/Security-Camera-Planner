@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Box, Camera, ChevronDown, Copy, Crosshair, Eye, Lock, LockOpen, Maximize2, RotateCcw, RotateCw, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { Box, Camera, ChevronDown, Copy, Crosshair, Eye, LocateFixed, Lock, LockOpen, Maximize2, RotateCcw, RotateCw, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { canShowLocation, startLocation, stopLocation, useGps } from "../state/gps";
 import { clamp } from "../constants";
 import { niceScaleBar } from "../lib/view";
 import { SiteView } from "./SiteView";
@@ -24,6 +25,8 @@ type Props = {
   onReady: (view: SiteView | null) => void;
   /** Width covered by a panel on the right (the inspector); the controls move left of it. */
   rightInset?: number;
+  /** Room at the top right for the view switch above the map's controls (px). */
+  controlsTop?: number;
 };
 
 /** The map view (2D and 3D in one) with its on-screen controls. */
@@ -92,6 +95,7 @@ export function SiteViewport(props: Props) {
   }, [props.poseSignal]);
 
   const view = viewRef.current;
+  const gpsOn = useGps(g => g.on);
   const inset = props.rightInset ?? 0;
   const pxPerFoot = info ? info.pxPerUnit * props.doc.unitsPerFoot : 0;
   const bar = info && info.tiltDeg < 30 ? niceScaleBar(pxPerFoot, 110) : null;
@@ -151,9 +155,10 @@ export function SiteViewport(props: Props) {
   return (
     <div className={`absolute inset-0 ${props.hidden ? "invisible pointer-events-none" : ""}`}>
       <div ref={hostRef} data-testid="plan" className="absolute inset-0 overflow-hidden select-none" style={{ touchAction: "none" }} />
+      {gpsOn && !props.povId && <LocationDot view={view} unitsPerFoot={props.doc.unitsPerFoot} />}
       {actionBar}
       {props.povId && props.povUi}
-      <div className={`absolute top-3 z-20 flex items-start gap-2 ${props.povId ? "hidden" : ""}`} style={{ right: 12 + inset }}>
+      <div className={`absolute z-20 flex items-start gap-2 ${props.povId ? "hidden" : ""}`} style={{ right: 12 + inset, top: props.controlsTop ?? 12 }}>
         {tilted && (
           <div className="flex items-center gap-2">
           <button
@@ -206,9 +211,13 @@ export function SiteViewport(props: Props) {
           <button className={ctl} title="Zoom in (+)" aria-label="Zoom in" onClick={() => view?.zoomBy(1.4)}><ZoomIn className="w-4 h-4" /></button>
           <button className={ctl} title="Zoom out (-)" aria-label="Zoom out" onClick={() => view?.zoomBy(1 / 1.4)}><ZoomOut className="w-4 h-4" /></button>
           <button className={ctl} title="Zoom to fit the site (0)" aria-label="Zoom to fit" onClick={() => view?.fitSite()}><Maximize2 className="w-4 h-4" /></button>
+          {props.doc.geo && canShowLocation() && (
+            <button className={`${ctl} ${gpsOn ? "text-sky-300" : ""}`} title={gpsOn ? "Stop showing where you are" : "Show where you are (at the property)"} aria-label="Show where I am" aria-pressed={gpsOn} data-testid="locate-me"
+              onClick={() => (gpsOn ? stopLocation() : startLocation())}><LocateFixed className="w-4 h-4" /></button>
+          )}
         </div>
         <div className="flex flex-col rounded-lg bg-zinc-900/85 border border-white/10 overflow-hidden shadow">
-          <button className={`${ctl} ${tilted ? "text-indigo-300" : ""}`} title={tilted ? "Look straight down (2)" : "Tilt into 3D (3)"} aria-label={tilted ? "Look straight down" : "Tilt into 3D"} onClick={() => view?.toggleTilt()}><Box className="w-4 h-4" /></button>
+          <button className={`${ctl} ${tilted ? "text-emerald-300" : ""}`} title={tilted ? "Look straight down (2)" : "Tilt into 3D (3)"} aria-label={tilted ? "Look straight down" : "Tilt into 3D"} onClick={() => view?.toggleTilt()}><Box className="w-4 h-4" /></button>
           <button className={ctl} title="Turn the view left" aria-label="Rotate view left" onClick={() => view?.rotateBy(-22.5)}><RotateCcw className="w-4 h-4" /></button>
           <button className={ctl} title="Turn the view right" aria-label="Rotate view right" onClick={() => view?.rotateBy(22.5)}><RotateCw className="w-4 h-4" /></button>
         </div>
@@ -219,5 +228,36 @@ export function SiteViewport(props: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+/** You on the map: a blue dot where the phone says you are, in a circle as wide as it's unsure,
+ * kept on its spot as the map moves (GlideLine's). */
+function LocationDot({ view, unitsPerFoot }: { view: SiteView | null; unitsPerFoot: number }) {
+  const fix = useGps(g => g.fix);
+  const dot = useRef<HTMLDivElement>(null), ring = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!view || !fix) return;
+    let raf = 0;
+    const place = () => {
+      const host = dot.current?.parentElement?.getBoundingClientRect();
+      const at = view.toClient(fix.at.x, fix.at.y), edge = view.toClient(fix.at.x + fix.acc * unitsPerFoot, fix.at.y);
+      if (host && at && dot.current && ring.current) {
+        const r = edge ? Math.max(10, Math.hypot(edge.x - at.x, edge.y - at.y)) : 10;
+        dot.current.style.transform = `translate(${at.x - host.left - 8}px, ${at.y - host.top - 8}px)`;
+        ring.current.style.transform = `translate(${at.x - host.left - r}px, ${at.y - host.top - r}px)`;
+        ring.current.style.width = ring.current.style.height = `${2 * r}px`;
+      }
+      raf = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, [view, fix, unitsPerFoot]);
+  if (!fix) return null;
+  return (
+    <>
+      <div ref={ring} className="absolute left-0 top-0 z-10 rounded-full bg-sky-400/15 ring-1 ring-sky-300/40 pointer-events-none" />
+      <div ref={dot} data-testid="my-location" className="absolute left-0 top-0 z-10 w-4 h-4 rounded-full bg-sky-500 ring-[3px] ring-white shadow-lg pointer-events-none" />
+    </>
   );
 }

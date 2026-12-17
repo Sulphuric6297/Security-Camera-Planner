@@ -1,3 +1,4 @@
+import type { BuildingItem } from "../types";
 // Points along a drawn line (a fence or a wall), from GlideLine's built things.
 type P = { x: number; y: number };
 
@@ -43,3 +44,17 @@ export const fenceBlocker = (f: { id: string; x: number; y: number; rotation: nu
   for (let i = 0; i + 1 < line.length; i++) walls.push([line[i], line[i + 1]]);
   return { kind: "building" as const, id: f.id, points: line, walls, heightFt: f.fenceHeight ?? 6 };
 };
+
+/** Solid fences, walls and hedges as thin walls for a camera's fan on the map: the ones as tall as the
+ * camera or taller (a camera above one sees the ground past it; the coverage checks know how far). */
+export const fenceWalls = (items: { id: string; type: string; kind?: string; x: number; y: number; rotation: number; path?: P[]; fenceStyle?: string; fenceHeight?: number }[], mountFt: number): BuildingItem[] =>
+  items.flatMap(i => {
+    if (i.type !== "paving" || i.kind !== "fence") return [];
+    const b = fenceBlocker(i);
+    if (!b || b.heightFt < mountFt) return [];
+    // (the line there and back: a closed outline whose walls lie along the fence)
+    // (a straight one gets its middle point too: an outline needs three corners)
+    const line = b.points.length === 2 ? [b.points[0], { x: (b.points[0].x + b.points[1].x) / 2, y: (b.points[0].y + b.points[1].y) / 2 }, b.points[1]] : b.points;
+    const pts = [...line, ...line.slice(0, -1).reverse().slice(0, -1)];
+    return [{ id: i.id, type: "building", x: 0, y: 0, rotation: 0, width: 0, height: 0, wallHeight: b.heightFt, label: "", color: "", points: pts } as BuildingItem];
+  });

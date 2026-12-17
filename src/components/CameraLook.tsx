@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Map as MapIcon, Moon, Pause, Play, Plus, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Compass, Map as MapIcon, Moon, Pause, Play, Plus, SlidersHorizontal, X } from "lucide-react";
 
 export type LookCamera = { id: string; number: number; label: string; color: string; thumb?: string };
 
@@ -20,6 +20,9 @@ type Props = {
   onSettings?: () => void;
   /** Width covered on the right (the inspector): the picture sits left of it. */
   rightInset?: number;
+  /** At the property with a phone (GlideLine's on-site view): the camera aimed where the phone points
+   * (its compass heading, map degrees, 0 = east; and its tilt, degrees, negative = down). */
+  onAim?: (rotation: number, pitch: number) => void;
 };
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -29,7 +32,42 @@ const two = (n: number) => String(n).padStart(2, "0");
  * with a recorder-style stamp, the camera's details, every camera's thumbnail to switch to, and
  * the way back to the map. Drag the picture to aim, scroll to zoom the lens.
  */
-export function CameraLook({ cameras, currentId, aspect, details, onSwitch, onExit, onAddToReport, night, onNight, settingsOpen = false, onSettings, rightInset = 0 }: Props) {
+export function CameraLook({ cameras, currentId, aspect, details, onSwitch, onExit, onAddToReport, night, onNight, settingsOpen = false, onSettings, rightInset = 0, onAim }: Props) {
+  // Aim with the phone: its compass and tilt aim the camera, a few times a second
+  const [aiming, setAiming] = useState(false);
+  const [aimNote, setAimNote] = useState("");
+  const canAim = !!onAim && typeof window !== "undefined" && "DeviceOrientationEvent" in window && window.matchMedia("(pointer: coarse)").matches;
+  const aimRef = useRef(onAim);
+  aimRef.current = onAim;
+  useEffect(() => {
+    if (!aiming) return;
+    let last = 0;
+    const on = (e: DeviceOrientationEvent) => {
+      const ios = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading;
+      const heading = typeof ios === "number" ? ios : e.absolute && e.alpha !== null ? (360 - e.alpha) % 360 : null;
+      if (heading === null || e.beta === null) { setAimNote("This phone doesn't say which way it faces."); return; }
+      const now = performance.now();
+      if (now - last < 100) return;
+      last = now;
+      setAimNote("");
+      // (heading from north, clockwise; the map's 0 is east, clockwise: so 90 less; the phone held
+      // upright looks level, tipped forward it looks down)
+      aimRef.current?.(Math.round(((heading - 90) % 360 + 360) % 360), Math.round(Math.max(-80, Math.min(30, e.beta - 90))));
+    };
+    window.addEventListener("deviceorientationabsolute", on as EventListener);
+    window.addEventListener("deviceorientation", on);
+    return () => { window.removeEventListener("deviceorientationabsolute", on as EventListener); window.removeEventListener("deviceorientation", on); };
+  }, [aiming]);
+  const toggleAim = async () => {
+    if (aiming) { setAiming(false); return; }
+    // (an iPhone asks first)
+    const ask = (window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
+    if (ask) {
+      const said = await ask().catch(() => "unknown");
+      if (said === "denied") { setAimNote("Motion and orientation is off for this site."); return; }
+    }
+    setAiming(true);
+  };
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1, h: 1 });
   const [now, setNow] = useState(() => new Date());
@@ -102,6 +140,12 @@ export function CameraLook({ cameras, currentId, aspect, details, onSwitch, onEx
             {touring ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />} Tour
           </button>
         )}
+        {canAim && (
+          <button className={`${btn} ${aiming ? "!bg-sky-600 !border-sky-400/40" : ""}`} onClick={() => void toggleAim()} aria-pressed={aiming} data-testid="aim-with-phone" title="Stand where the camera goes and point your phone: the camera aims where it points">
+            <Compass className="w-3.5 h-3.5" /> Aim with phone
+          </button>
+        )}
+        {aimNote && <span className="text-[11px] text-amber-300 self-center" role="status">{aimNote}</span>}
         <button className={`${btn} ${night ? "!bg-indigo-600 !border-indigo-400/40" : ""}`} onClick={() => onNight(!night)} aria-pressed={night} title="Night: what the camera's infrared sees (N)">
           <Moon className="w-3.5 h-3.5" /> Night
         </button>

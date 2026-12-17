@@ -1,17 +1,19 @@
 // Go to (Ctrl+K or /): type a few letters of a camera's, a spot's or a building's name, or a step's,
 // and Enter (or a click) goes there: the thing is picked and brought into view, or the step opens.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Camera, Search, Target } from "lucide-react";
+import { Box, Camera, CircleHelp, Search, Target } from "lucide-react";
 import type { WorkflowStepId } from "./AppHeader";
 
-export type GoToEntry = { id: string; label: string; kind: "camera" | "spot" | "building" | "step"; hint?: string };
+export type GoToEntry = { id: string; label: string; kind: "camera" | "spot" | "building" | "step" | "help"; hint?: string; words?: string };
 
-const ICON = { camera: Camera, spot: Target, building: Box, step: Search } as const;
+const ICON = { camera: Camera, spot: Target, building: Box, step: Search, help: CircleHelp } as const;
 
-export function GoTo({ entries, onPick, onStep, onClose }: {
+export function GoTo({ entries, onPick, onStep, onHelp, onClose }: {
   entries: GoToEntry[];
   onPick: (id: string) => void;
   onStep: (step: WorkflowStepId) => void;
+  /** A help topic: its Show me, or the guide open on it. */
+  onHelp?: (id: string) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -20,14 +22,16 @@ export function GoTo({ entries, onPick, onStep, onClose }: {
   useEffect(() => { input.current?.focus(); }, []);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = q ? entries.filter(e => e.label.toLowerCase().includes(q)) : entries;
+    // (things by name; settings by their name or the words people use for them)
+    const list = q ? entries.filter(e => e.label.toLowerCase().includes(q) || (e.kind === "help" && q.length > 2 && q.split(/\s+/).every(w => `${e.label} ${e.words ?? ""}`.toLowerCase().includes(w)))) : entries.filter(e => e.kind !== "help");
     // (names that start with what's typed first)
-    return [...list].sort((a, b) => Number(!a.label.toLowerCase().startsWith(q)) - Number(!b.label.toLowerCase().startsWith(q))).slice(0, 12);
+    return [...list].sort((a, b) => Number(a.kind === "help") - Number(b.kind === "help") || Number(!a.label.toLowerCase().startsWith(q)) - Number(!b.label.toLowerCase().startsWith(q))).slice(0, 12);
   }, [entries, query]);
   useEffect(() => setAt(0), [query]);
   const go = (e: GoToEntry | undefined) => {
     if (!e) return;
     if (e.kind === "step") onStep(e.id as WorkflowStepId);
+    else if (e.kind === "help") onHelp?.(e.id);
     else onPick(e.id);
     onClose();
   };
@@ -46,7 +50,7 @@ export function GoTo({ entries, onPick, onStep, onClose }: {
               else if (e.key === "ArrowUp") { e.preventDefault(); setAt(a => Math.max(0, a - 1)); }
               else if (e.key === "Enter") { e.preventDefault(); go(shown[at]); }
             }}
-            placeholder="Go to a camera, spot, building or step…"
+            placeholder="Go to a camera, spot, building, step or setting…"
             aria-label="Go to"
             className="flex-1 bg-transparent py-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none max-md:text-base"
           />

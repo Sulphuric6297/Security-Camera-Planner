@@ -45,11 +45,13 @@ import { buildingRoofKind, createBuildingModel, isGableWall } from "../three/bui
 import { doorsOnWalls } from "../three/buildings";
 import { createCameraModel } from "../three/cameraModel";
 import { createPaving } from "../three/paving";
+import { createPoleModel } from "../three/poles";
 import { createVehicleModel, onVehicleModelsLoaded, vehicleModelsVersion } from "../three/vehicleModels";
 import { disposeObjectDeep } from "../three/dispose";
-import type { BuildingItem, CameraItem, CanvasItem, Opening, ImageItem, LabelItem, ParkingItem, PavingItem, RecorderItem, TargetItem, TreeItem } from "../types";
+import type { BuildingItem, CameraItem, CanvasItem, Opening, ImageItem, LabelItem, ParkingItem, PavingItem, PoleItem, RecorderItem, TargetItem, TreeItem } from "../types";
 import { Ground } from "./ground";
 import { buildCoverageFan, buildFrustumLines } from "./coverage";
+import { fenceWalls } from "../lib/fenceLine";
 import type { P, ViewCallbacks, ViewDoc, ViewInfo, ViewTool } from "./types";
 
 CameraControls.install({ THREE });
@@ -931,6 +933,11 @@ export class SiteView {
         photo.scale.setScalar(c.far * 0.9);
       } else this.skyDome.visible = true;
     }
+    // (the land round the site carried out to the horizon from its own edge (GlideLine's skirt); the
+    // flat disc under it only far out, past where the skirt levels off)
+    // (lit flat with no ground texture: a little lighter than the photo's average reads as the same lawn)
+    const land = this.ground.landscape(doc, this.photoTone().clone().multiplyScalar(1.3));
+    land.visible = true;
     this.horizon.visible = true;
     this.skyDome.position.copy(eye);
     this.skyDome.scale.setScalar(c.far * 0.9);
@@ -972,6 +979,7 @@ export class SiteView {
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, this.size.width, this.size.height);
     this.horizon.visible = false;
+    land.visible = false;
     this.skyDome.visible = false;
     if (this.photoSky.mesh) this.photoSky.mesh.visible = false;
     this.batchTrees(false);
@@ -1437,9 +1445,10 @@ export class SiteView {
       case "parking": return `${getCarSignature(item as ParkingItem)}|${vehicleModelsVersion()}`;
       case "paving": {
         const pv = item as PavingItem;
-        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
+        return JSON.stringify([pv.x, pv.y, pv.rotation, pv.points, pv.width, pv.height, pv.surface, this.heightsVersion, doc.gridSize, doc.unitsPerFoot, pv.kind, pv.kind === "fence" || pv.kind === "power" ? [pv.path, pv.fenceStyle, pv.fenceHeight] : 0]);
       }
       case "camera": return `${(item as CameraItem).color}|${doc.unitsPerFoot}`;
+      case "pole": return `${(item as PoleItem).kind}|${(item as PoleItem).height}|${doc.unitsPerFoot}`;
       case "image": return `${(item as ImageItem).src.length}|${(item as ImageItem).src.slice(-32)}|${(item as ImageItem).width}|${(item as ImageItem).height}`;
       default: return "";
     }
@@ -1460,6 +1469,7 @@ export class SiteView {
       }
       case "paving": return createPaving(item as PavingItem, (x, y) => this.h(x, y), doc.gridSize, doc.unitsPerFoot, this.ground.detail);
       case "camera": return createCameraModel((item as CameraItem).color, doc.unitsPerFoot);
+      case "pole": return createPoleModel(item as PoleItem, doc.unitsPerFoot);
       case "image": {
         const img = item as ImageItem;
         const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true });
@@ -1541,7 +1551,8 @@ export class SiteView {
     const doc = this.doc;
     if (!doc) return;
     const obstacles = doc.items.filter(i => i.type === "building" || i.type === "tree") as (BuildingItem | TreeItem)[];
-    const obstacleSig = JSON.stringify(obstacles.map(o => (o.type === "building" ? [o.x, o.y, o.rotation, (o as BuildingItem).points, o.width, o.height] : [o.x, o.y, (o as TreeItem).radius, (o as TreeItem).width])));
+    const fenceSig = doc.items.filter(i => i.type === "paving" && (i as PavingItem).kind === "fence").map(i => { const f = i as PavingItem; return [f.x, f.y, f.rotation, f.path, f.fenceStyle, f.fenceHeight]; });
+    const obstacleSig = JSON.stringify([obstacles.map(o => (o.type === "building" ? [o.x, o.y, o.rotation, (o as BuildingItem).points, o.width, o.height] : [o.x, o.y, (o as TreeItem).radius, (o as TreeItem).width])), fenceSig]);
     const cones = doc.cones;
     const seen = new Set<string>();
     for (const item of doc.items) {
@@ -1557,7 +1568,7 @@ export class SiteView {
         this.coverageGroup.remove(entry.obj);
         disposeObjectDeep(entry.obj);
       }
-      const obj = show ? buildCoverageFan(doc, cam, pos, cameraMountHeight(cam), obstacles) : null;
+      const obj = show ? buildCoverageFan(doc, cam, pos, cameraMountHeight(cam), [...obstacles, ...fenceWalls(doc.items, cameraMountHeight(cam))]) : null;
       if (obj) this.coverageGroup.add(obj);
       this.fans.set(cam.id, { obj, sig });
     }
@@ -3465,7 +3476,7 @@ export class SiteView {
     if (item.type === "camera") {
       const cam = item as CameraItem;
       const obstacles = doc.items.filter(i => i.type === "building" || i.type === "tree") as (BuildingItem | TreeItem)[];
-      this.ghostFan = buildCoverageFan(doc, cam, cameraPlanPosition(cam, doc.items), cameraMountHeight(cam), obstacles);
+      this.ghostFan = buildCoverageFan(doc, cam, cameraPlanPosition(cam, doc.items), cameraMountHeight(cam), [...obstacles, ...fenceWalls(doc.items, cameraMountHeight(cam))]);
       if (this.ghostFan) this.fx.add(this.ghostFan);
     }
     this.invalidate();

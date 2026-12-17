@@ -119,7 +119,7 @@ export function StepPanel(props: Props) {
           )}
           <div className="space-y-2">
             {props.site && (
-              <button onClick={props.onImportSite} className={action}>
+              <button onClick={props.onImportSite} className={action} data-testid="change-site">
                 <Mountain className="w-4 h-4 text-emerald-400" /> Change or re-import the site
               </button>
             )}
@@ -266,10 +266,10 @@ export function StepPanel(props: Props) {
           {props.coverage}
           <div className="grid grid-cols-2 gap-2">
             <button onClick={() => props.onView("iso3d")} className={action}>
-              <Box className="w-4 h-4 text-indigo-300" /> 3D view
+              <Box className="w-4 h-4 text-emerald-300" /> 3D view
             </button>
             <button onClick={() => props.onView("nvr")} className={action}>
-              <LayoutGrid className="w-4 h-4 text-indigo-300" /> Camera wall
+              <LayoutGrid className="w-4 h-4 text-emerald-300" /> Camera wall
             </button>
           </div>
           {cameras.length === 0 ? (
@@ -305,7 +305,7 @@ export function StepPanel(props: Props) {
 
       {step === "report" && (
         <>
-          <button onClick={props.onReportPdf} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-lg shadow-indigo-500/20">
+          <button onClick={props.onReportPdf} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-lg shadow-emerald-500/20">
             <FileText className="w-4 h-4" /> Download PDF report
           </button>
           <p className="text-xs text-slate-400 -mt-2">

@@ -2,6 +2,7 @@
 // grid so it follows every slope the ground has, and textured in real feet (asphalt, concrete with
 // its control joints, gravel, or pavers in a running bond) lined up with the shape itself.
 import * as THREE from "three";
+import { createPowerLineModel } from "./poles";
 import { buildingWorldPoints, rotatePoint } from "../lib/planGeom";
 import type { BuildingItem, PavingItem, PavingSurface } from "../types";
 import { addSurfaceDetail, layerOf, type GroundDetailUniforms } from "./groundDetail";
@@ -150,9 +151,40 @@ const createPool = (item: PavingItem, groundAt: (x: number, y: number) => number
   return group;
 };
 
+/** A pond or a stream: GlideLine's water reflecting the sky, lying on the ground, no edge. */
+const createWater = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, upf: number) => {
+  // A pond lies level (GlideLine's waterLevel), at the highest ground within it so none shows through;
+  // a stream (a path) runs down the ground with it
+  let level = groundAt;
+  if (!item.path?.length) {
+    const pts = buildingWorldPoints(item as unknown as BuildingItem);
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    let top = -Infinity;
+    for (const p of pts) top = Math.max(top, groundAt(p.x, p.y));
+    const step = Math.max(grid || 20, (Math.max(...xs) - Math.min(...xs)) / 12);
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) top = Math.max(top, groundAt(x, y));
+    if (Number.isFinite(top)) level = () => top;
+  }
+  const group = createPaving({ ...item, kind: "patio", surface: "concrete" }, level, grid, upf);
+  group.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = waterMaterial("#2f7f99", "#8a8370", 0.1);
+    m.position.y += 0.02 * upf;
+    m.name = "pond-water";
+  });
+  group.userData.flat = true;
+  return group;
+};
+
 export const createPaving = (item: PavingItem, groundAt: (x: number, y: number) => number, grid: number, unitsPerFoot = 1, detail?: GroundDetailUniforms): THREE.Group => {
   if (item.kind === "fence") return createFenceModel(item, groundAt, unitsPerFoot);
   if (item.kind === "pool") return createPool(item, groundAt, grid, unitsPerFoot, detail);
+  if (item.kind === "water") return createWater(item, groundAt, grid, unitsPerFoot);
+  if (item.kind === "power") {
+    const a = (item.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+    return createPowerLineModel((item.path ?? []).map(p => ({ x: item.x + p.x * cos - p.y * sin, y: item.y + p.x * sin + p.y * cos })), groundAt, unitsPerFoot, item.fenceHeight ?? 30);
+  }
   let outline = buildingWorldPoints(item as unknown as BuildingItem);
   if (area2(outline) < 0) outline = [...outline].reverse();
   const xs = outline.map(p => p.x), ys = outline.map(p => p.y);

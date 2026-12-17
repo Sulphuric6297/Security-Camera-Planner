@@ -9,7 +9,7 @@
 body {
   margin: 0;
   font-family: 'Inter', system-ui, sans-serif;
-  @apply bg-zinc-950 text-slate-200 antialiased selection:bg-indigo-500/30 selection:text-indigo-200;
+  @apply bg-zinc-950 text-slate-200 antialiased selection:bg-emerald-500/30 selection:text-emerald-200;
 }
 
 /* Site picker: selected area size label */
@@ -73,3 +73,20 @@ body {
 .site-picker-compact .leaflet-top.leaflet-left {
   top: 168px;
 }
+
+/* Show me (Help): the control lit up for a moment, and a note pointing at it */
+.scp-found { animation: scp-found 2.4s ease-out; border-radius: 0.75rem; }
+@keyframes scp-found {
+  0%, 60% { box-shadow: 0 0 0 3px rgb(52 211 153 / 0.95), 0 0 24px 4px rgb(52 211 153 / 0.45); }
+  100% { box-shadow: 0 0 0 3px rgb(52 211 153 / 0), 0 0 24px 4px rgb(52 211 153 / 0); }
+}
+.scp-coach {
+  background: rgb(6 78 59); color: rgb(236 253 245); font-size: 13px; line-height: 1.4;
+  padding: 8px 12px; border-radius: 12px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  border: 1px solid rgb(52 211 153 / 0.5); pointer-events: none;
+}
+.scp-coach[data-side="left"]::after, .scp-coach[data-side="right"]::after {
+  content: ""; position: absolute; top: 14px; width: 0; height: 0; border: 7px solid transparent;
+}
+.scp-coach[data-side="left"]::after { right: -14px; border-left-color: rgb(6 78 59); }
+.scp-coach[data-side="right"]::after { left: -14px; border-right-color: rgb(6 78 59); }

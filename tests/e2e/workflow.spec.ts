@@ -270,3 +270,56 @@ test.describe("guided workflow and plan tools", () => {
     }).toBe("apart");
   });
 });
+
+test.describe("Help", () => {
+  test("Help explains every feature, finds one by search, and each Show me points at its control", async ({ page }) => {
+    test.setTimeout(240_000);
+    await importSite(page);
+    // A camera, a fence, a driveway, a tree and a spot, so every panel has something to open
+    await placeWithKey(page, "c", 0.3, 0.7);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "e", 0.75, 0.25);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "w", 0.3, 0.3);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "t", 0.8, 0.75);
+    await page.keyboard.press("Escape");
+    await placeWithKey(page, "m", 0.5, 0.85);
+    await page.keyboard.press("Escape");
+
+    // Search finds a topic by the words people use, and says plainly when nothing matches
+    await page.getByRole("button", { name: "Help", exact: true }).click();
+    const help = page.getByRole("dialog", { name: "Help" });
+    await help.getByLabel("Search help").fill("infrared");
+    await expect(help.getByTestId("help-topic-night")).toBeVisible();
+    await help.getByLabel("Search help").fill("zzzz");
+    await expect(help).toContainText("Nothing about that");
+    await page.keyboard.press("Escape");
+    await expect(help).toBeHidden();
+
+    // Every topic's Show me lands on its control, with a note beside it
+    const { TOPICS } = await import("../../src/lib/guide");
+    const order = [...TOPICS.filter(t => t.where && t.section !== "site"), ...TOPICS.filter(t => t.where && t.section === "site")];
+    for (const t of order) {
+      await page.getByRole("button", { name: "Help", exact: true }).click();
+      await help.getByLabel("Search help").fill(t.title);
+      await help.getByTestId(`help-topic-${t.id}`).getByTestId("help-show-me").click();
+      await expect(help).toBeHidden();
+      await expect(page.getByTestId("show-me-note"), t.id).toHaveText(t.where!.say);
+      await page.mouse.click(5, 300);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  test("Go to finds a setting by its everyday words and shows it", async ({ page }) => {
+    await placeWithKey(page, "c", 0.4, 0.5);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    const box = page.getByRole("dialog", { name: "Go to" });
+    await box.getByLabel("Go to").fill("lens");
+    await box.getByRole("option").filter({ hasText: "Camera model, lens and resolution" }).click();
+    await expect(page.getByTestId("show-me-note")).toHaveText("The camera's model.");
+    await expect(page.getByTestId("camera-model")).toBeVisible();
+  });
+});

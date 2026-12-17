@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "../code";
 import "./index.css";
 import { ezReady } from "./three/ezShapes";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -15,6 +16,8 @@ void ezReady.catch(() => {});
 
 createRoot(rootElement).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

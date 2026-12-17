@@ -46,6 +46,69 @@ export class Ground {
     return heightAt(doc.heights, doc.gridSize, x, y);
   }
 
+  /** Land round the site out to the horizon, for camera pictures (GlideLine's skirt): the site's
+   * edge carried outward from its own heights and eased to one level, so a camera by the property
+   * line sees land going on, not the site's cut edge or a ledge down to a flat disc. */
+  private skirt: THREE.Mesh | null = null;
+  private skirtKey = "";
+  landscape(doc: ViewDoc, color: THREE.Color): THREE.Mesh {
+    const key = JSON.stringify([doc.canvas, doc.gridSize, Object.keys(doc.heights).length, doc.terrain.min, doc.terrain.relief]);
+    if (!this.skirt || key !== this.skirtKey || this.heightsRef !== doc.heights) {
+      if (this.skirt) { this.group.remove(this.skirt); disposeObjectDeep(this.skirt); }
+      this.skirt = this.buildSkirt(doc);
+      this.skirtKey = key;
+      this.group.add(this.skirt);
+    }
+    (this.skirt.material as THREE.MeshLambertMaterial).color.copy(color);
+    return this.skirt;
+  }
+
+  private buildSkirt(doc: ViewDoc) {
+    const { width: w, height: d } = doc.canvas;
+    const span = Math.max(w, d), grid = doc.gridSize || 20;
+    const corners = [[0, 0], [w, 0], [w, d], [0, d]];
+    const edge: { x: number; y: number; h: number }[] = [];
+    corners.forEach(([x1, y1], i) => {
+      const [x2, y2] = corners[(i + 1) % 4];
+      const steps = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / Math.max(grid, span / 160)));
+      for (let k = 0; k < steps; k++) {
+        const x = x1 + ((x2 - x1) * k) / steps, y = y1 + ((y2 - y1) * k) / steps;
+        edge.push({ x, y, h: this.h(doc, x, y) });
+      }
+    });
+    const level = edge.reduce((a, e) => a + e.h, 0) / Math.max(1, edge.length);
+    const cx = w / 2, cy = d / 2;
+    // Rings outward: the edge itself, a short easing, then flat out to far away
+    const rings = [{ out: 0, k: 1 }, { out: span * 0.12, k: 0.55 }, { out: span * 0.45, k: 0.12 }, { out: span * 1.6, k: 0 }, { out: span * 12, k: 0 }];
+    const pos: number[] = [];
+    for (const r of rings) {
+      for (const e of edge) {
+        const dx = e.x - cx, dy = e.y - cy, len = Math.hypot(dx, dy) || 1;
+        // (out from the middle, squared off along the straight edges)
+        const ox = Math.abs(dx) / (w / 2) > Math.abs(dy) / (d / 2) - 1e-6 ? Math.sign(dx) : (dx / len) * 0.6;
+        const oy = Math.abs(dy) / (d / 2) > Math.abs(dx) / (w / 2) - 1e-6 ? Math.sign(dy) : (dy / len) * 0.6;
+        const ol = Math.hypot(ox, oy) || 1;
+        pos.push(e.x + (ox / ol) * r.out, level + (e.h - level) * r.k - (r.out > 0 ? 0.05 : 0.02), e.y + (oy / ol) * r.out);
+      }
+    }
+    const n = edge.length, index: number[] = [];
+    for (let r = 0; r < rings.length - 1; r++)
+      for (let i = 0; i < n; i++) {
+        const a = r * n + i, b = r * n + ((i + 1) % n), c = (r + 1) * n + i, e = (r + 1) * n + ((i + 1) % n);
+        index.push(a, c, b, b, c, e);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const skirt = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x4a6a3a, side: THREE.DoubleSide }));
+    skirt.name = "landscape";
+    skirt.receiveShadow = true;
+    skirt.visible = false;
+    noRaycast(skirt);
+    return skirt;
+  }
+
   /** Rebuilds what changed. Returns true when anything did. */
   update(doc: ViewDoc) {
     const bg = doc.background;
@@ -257,6 +320,7 @@ export class Ground {
   private rebuild(doc: ViewDoc) {
     disposeObjectDeep(this.group);
     this.group.clear();
+    this.skirt = null;
     this.extras = new THREE.Group();
     this.group.add(this.extras);
     const { width, height } = doc.canvas;

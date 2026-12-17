@@ -1,7 +1,10 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
+import { findBushes, groundOnGrid, grownTree, roofHeights } from "../../src/lib/lidar";
+import { missedBySurvey, standingNear, summerFills } from "../../src/lib/summerTrees";
+import { photoDateText, readPhotoRecord, seasonOf } from "../../src/lib/geo/photoDate";
 import { readFileSync } from "fs";
 import { createLazPerf } from "laz-perf";
-import { test, expect, importSite, itemsOfType, project, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
+import { test, expect, importSite, itemsOfType, project, siteReady, terrainRelief, withLidar, SITE, PHOTO_TREE, LIDAR_SURVEY } from "./fixtures";
 import { getGeoBounds } from "../../src/lib/geo/core";
 import { lidarTreeItems } from "../../src/lib/geo/detectSite";
 import { claim, coveredAt, depthFor, findTrees, gather, gatherer, measureSite, readTile, siteBox, surveyYear, tilesFor, tilesOver, withoutWires, type LazReader, type LidarTree } from "../../src/lib/lidar";
@@ -53,7 +56,7 @@ pure("trees from a LiDAR tile: each where it stands, as tall and wide as it is; 
   const deep = { bounds: [0, 0, 0, 400, 400, 400], span: 128, dataType: "laszip" };
   pureExpect(tilesFor(deep, [0, 0, 100, 100], [{ key: "0-0-0-0", points: 1e5 }, { key: "1-0-0-0", points: 2e5 }, { key: "2-0-0-0", points: 9e4 }, { key: "3-0-0-0", points: 3e4 }]).map(t => t.key)).toEqual(["0-0-0-0", "1-0-0-0"]);
   // A survey's year from its name (USGS's newer names carry a work code: A22 is 2022)
-  pureExpect(surveyYear("USGS_LPC_IL_WestCentral_2017_LAS_2019")).toBe(2019);
+  pureExpect(surveyYear("USGS_LPC_XX_Example_2017_LAS_2019")).toBe(2019);
   pureExpect(surveyYear("KY_Western_1_A22")).toBe(2022);
   pureExpect(surveyYear("KY_FullState")).toBe(0);
 });
@@ -101,15 +104,45 @@ test("before it comes in, the Trees switch says they'll be measured from the air
   await expect(page.getByTestId("bring-trees")).toContainText("measured from the air · 2021 survey");
 });
 
+test("the measured trees as the survey found them, with Grow to today switched off", async ({ page }) => {
+  await withLidar(page);
+  await page.locator('nav[aria-label="Steps"] button').first().click();
+  await page.getByLabel("Search address").fill("123 Main St Fra");
+  await page.getByRole("button", { name: /123 Main St/ }).click();
+  await expect(page.getByTestId("bring-trees")).toContainText("2021 survey");
+  await page.getByTestId("import-more").locator("summary").click();
+  await page.getByLabel("Grow the measured trees to today").uncheck();
+  // (and their crowns a fifth fuller: the measured trees' settings)
+  await page.getByRole("radiogroup", { name: "Measured crowns" }).getByRole("radio", { name: "Fuller" }).click();
+  await page.getByTestId("import-site").click();
+  const summary = await siteReady(page);
+  expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
+  const trees = await itemsOfType(page, "tree");
+  const inSite = TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140);
+  const tallest = Math.max(...inSite.map(([, , h]) => h * FT));
+  expect(Math.abs(Math.max(...trees.map(t => t.height)) - tallest)).toBeLessThan(3);
+  const widest = Math.max(...inSite.filter(([e, n]) => !(e === 30 && n === 20)).map(([, , , r]) => r * FT));
+  expect(Math.abs(Math.max(...trees.map(t => t.radius)) - widest * 1.2)).toBeLessThan(6);
+});
+
 test("import brings in the trees measured from the air at their real height, in place of the photo's; re-import replaces them", async ({ page }) => {
   test.setTimeout(180_000); // two full imports
   await withLidar(page);
   const summary = await importSite(page);
-  expect(summary).toMatch(/Placed \d+ trees measured from the air \(USGS LiDAR 2021\)\./);
+  // (grown by the years since the made-up 2021 survey, as they will have)
+  const years = new Date().getFullYear() - 2021;
+  expect(summary).toMatch(new RegExp(`Placed \\d+ trees measured from the air \\(USGS LiDAR 2021, grown ${years} years? since\\)\\.`));
+  // The survey covers the whole site: its own bare earth is the terrain (the made-up survey rises
+  // 0.02 m a meter eastward: about 8 ft across the 400 ft site)
+  await expect(page.getByTestId("step-panel")).toContainText("bare earth (about a yard apart)");
+  const relief = await terrainRelief(page);
+  expect(relief).toBeGreaterThan(7);
+  expect(relief).toBeLessThan(9);
   expect(summary).not.toContain("found on the photo");
   const trees = await itemsOfType(page, "tree");
   // The survey's 7 trees inside the 400 x 280 ft site, each where it stands, as tall and as wide as
-  // it is (one half under the neighbor's roof outline: its crown is cut there, its height isn't)
+  // it is now, grown since the survey (one half under the neighbor's roof outline: its crown is cut
+  // there, its height isn't)
   const inSite = TREES.filter(([e, n]) => Math.abs(e * FT) < 200 && Math.abs(n * FT) < 140);
   expect(trees).toHaveLength(inSite.length);
   expect(trees.every(t => t.importSource === "lidar" && t.treeType === "deciduous")).toBe(true);
@@ -118,8 +151,9 @@ test("import brings in the trees measured from the air at their real height, in 
     const t = trees.reduce((a, b) => (Math.hypot(b.x - at.x, b.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? b : a));
     const underRoof = e === 30 && n === 20;
     expect(Math.hypot(t.x - at.x, t.y - at.y)).toBeLessThan(underRoof ? 10 : 5);
-    expect(Math.abs(t.height - h * FT)).toBeLessThan(3);
-    if (!underRoof) expect(Math.abs(t.radius - r * FT)).toBeLessThan(5);
+    const [, , gh, gr] = grownTree([0, 0, h * FT, r * FT, 0], years);
+    expect(Math.abs(t.height - gh)).toBeLessThan(4);
+    if (!underRoof) expect(Math.abs(t.radius - gr)).toBeLessThan(6);
   }
   // (the photo's tree, where the survey has no tree, is gone: the survey covers the whole site)
   const photo = await page.evaluate(({ lat, lon }) => {
@@ -159,4 +193,79 @@ test("a survey that can't be read leaves the photo's trees", async ({ page }) =>
   const summary = await importSite(page);
   expect(summary).toMatch(/Placed 1 tree found on the photo/);
   expect((await itemsOfType(page, "tree")).map(t => t.importSource)).toEqual(["photo"]);
+});
+
+pure.describe("bushes, buildings' heights and the ground, measured (pure logic)", () => {
+  // A 40 x 40 ft patch at a foot a cell: flat ground, a flat-roofed shed 20 ft tall, a 4 ft bush
+  const nx = 40, ny = 40, cell = 1, n = nx * ny;
+  const grid = () => ({ nx, ny, cell, ground: new Float32Array(n), canopy: new Float32Array(n), shrub: new Uint8Array(n), nUp: new Uint8Array(n), nMulti: new Uint8Array(n), sorted: false, surface: new Float32Array(20 * 20).fill(-Infinity), snx: 20, sny: 20 });
+
+  pure("a clump of low growth the laser partly went through is a bush; a solid block isn't", () => {
+    const m = grid();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (Math.hypot(i - 10, j - 10) <= 4) { const c = j * nx + i; m.shrub[c] = 40; m.nUp[c] = 10; m.nMulti[c] = 5; }
+    const bushes = findBushes(m);
+    pureExpect(bushes).toHaveLength(1);
+    const [x, y, h, r] = bushes[0];
+    pureExpect(Math.abs(x - 10.5)).toBeLessThan(0.6);
+    pureExpect(Math.abs(y - 10.5)).toBeLessThan(0.6);
+    pureExpect(h).toBe(4);
+    pureExpect(r).toBeGreaterThan(2);
+    // (the laser didn't get through it: a car or a stack of something, not a bush)
+    for (let c = 0; c < n; c++) m.nMulti[c] = 0;
+    pureExpect(findBushes(m)).toHaveLength(0);
+  });
+
+  pure("a building's walls are as tall as its roof's returns over the ground; no building there, no height", () => {
+    const m = grid();
+    for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) if (i >= 5 && i < 15 && j >= 5 && j < 15) m.surface[j * 20 + i] = 20;
+    const shed = [{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }, { x: 10, y: 30 }];
+    pureExpect(roofHeights(m, shed)).toEqual({ eaves: 20, ridge: 20, flat: true });
+    pureExpect(roofHeights(m, [{ x: 31, y: 31 }, { x: 39, y: 31 }, { x: 39, y: 39 }, { x: 31, y: 39 }])).toBeNull();
+  });
+
+  pure("the survey's bare earth on the terrain grid, as feet over its lowest point", () => {
+    const m = grid();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) m.ground[j * nx + i] = 100 + i * 0.1;
+    const g = groundOnGrid(m, 40, 40, 10);
+    pureExpect(Math.round(g.max - g.min)).toBe(4);
+    pureExpect(g.heights["0,0"]).toBeUndefined(); // (the lowest point: zero)
+    pureExpect(g.heights["30,0"]).toBeCloseTo(3, 0);
+  });
+});
+
+pure.describe("trees a bare survey missed, from the summer photo; the photo's date (pure logic)", () => {
+  pure("a photo tree is kept where the survey saw limbs but no crown, and not where it measured one or saw nothing", () => {
+    // A 100 x 100 ft canopy, 2 ft a cell: bare limbs 10 ft high round (30, 30), a measured tree at (70, 70)
+    const nx = 50, ny = 50, values = new Float32Array(nx * ny);
+    for (let j = 12; j <= 18; j++) for (let i = 12; i <= 18; i++) values[j * nx + i] = 10;
+    for (let j = 32; j <= 38; j++) for (let i = 32; i <= 38; i++) values[j * nx + i] = 30;
+    const canopy = { nx, ny, cell: 2, values };
+    const measured: LidarTree[] = [[70, 70, 30, 10, 0]];
+    const photo = [{ id: "limbs", x: 31, y: 29, r: 8 }, { id: "measured", x: 72, y: 69, r: 9 }, { id: "lawn", x: 10, y: 90, r: 6 }];
+    pureExpect(missedBySurvey(photo, measured, canopy).map(t => t.id)).toEqual(["limbs"]);
+    pureExpect(standingNear(canopy, 31, 29)).toBe(10);
+    // No canopy (an older survey's result): none kept
+    pureExpect(missedBySurvey(photo, measured, undefined)).toEqual([]);
+    // Only when the survey wasn't flown in leaf and the photo wasn't taken bare
+    pureExpect(summerFills(false, "leaf-on")).toBe(true);
+    pureExpect(summerFills(null, undefined)).toBe(true);
+    pureExpect(summerFills(true, "leaf-on")).toBe(false);
+    pureExpect(summerFills(false, "leaf-off")).toBe(false);
+  });
+
+  pure("the photo's date, season and sensor from Esri's record", () => {
+    pureExpect(seasonOf("2023-06-14", 40)).toBe("leaf-on");
+    pureExpect(seasonOf("2023-01-14", 40)).toBe("leaf-off");
+    pureExpect(seasonOf("2023-10-02", 40)).toBe("mixed");
+    pureExpect(seasonOf("2023-01-14", -35)).toBe("leaf-on");
+    pureExpect(seasonOf("2023-01-14", 10)).toBe("leaf-on");
+    const sat = readPhotoRecord([{ SRC_DATE: "20230614", SRC_RES: 0.3, SRC_DESC: "WV03" }], 40)!;
+    pureExpect(sat).toEqual({ date: "2023-06-14", season: "leaf-on", kind: "satellite", metersPerPx: 0.3 });
+    pureExpect(photoDateText(sat)).toBe("June 2023");
+    const plane = readPhotoRecord([{ SRC_DATE: "20221120", SRC_RES: 0.15, SRC_DESC: "Aerial" }, { SRC_DATE: "20230510", SRC_RES: 0.15, SRC_DESC: "Aerial" }], 40)!;
+    pureExpect(plane.kind).toBe("aerial");
+    pureExpect(plane.season).toBe("mixed");
+    pureExpect(photoDateText(plane)).toBe("November 2022 to May 2023");
+    pureExpect(readPhotoRecord([{ SRC_DATE: "", SRC_RES: 0 }], 40)).toBeNull();
+  });
 });

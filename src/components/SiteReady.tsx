@@ -1,9 +1,9 @@
 // The site just brought in: what came, in a card over the plan, and two ways on (GlideLine's card,
 // in this app's look).
-import { Car, Image as ImageIcon, MapPin, Mountain, Trees, Warehouse } from "lucide-react";
+import { Car, Image as ImageIcon, MapPin, Mountain, Route, Trees, Warehouse } from "lucide-react";
 import type { ImportRow } from "./SiteImportDialog";
 
-const ICONS = { photo: ImageIcon, ground: Mountain, buildings: Warehouse, trees: Trees, cars: Car } as const;
+const ICONS = { photo: ImageIcon, ground: Mountain, buildings: Warehouse, trees: Trees, cars: Car, osm: Route } as const;
 
 /** The card. `said` is the same in a sentence (for screen readers and tests). */
 export function SiteReady({ name, rows, size, said, narrow, onLook, onStart }: {

@@ -1,6 +1,6 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { mountAdvice, type MountInput } from "../../src/lib/mountAdvice";
-import { test, expect, drag, handleCenter, itemBox, itemsOfType, placeWithKey, screenOf } from "./fixtures";
+import { test, expect, drag, handleCenter, importSite, itemBox, itemsOfType, placeWithKey, screenOf, withOsm } from "./fixtures";
 
 // A 90° camera 9 ft up, tilted 20° down, looking east (compass 90°)
 const mount = (over: Partial<MountInput> = {}): MountInput => ({ heightFt: 9, pitch: -20, hFov: 90, rotation: 0, faceSpots: [], sun: null, ...over });
@@ -29,6 +29,27 @@ pure.describe("mounting advice (pure logic)", () => {
 });
 
 test.describe("cameras", () => {
+  test("a camera placed by a street light goes up on the pole; the pole's panel puts one there too", async ({ page }) => {
+    // A street light (as the import brings one) in the middle of the plan
+    const at = await page.evaluate(() => {
+      const s = (window as any).__scpProject();
+      const x = s.canvasSize.width / 2, y = s.canvasSize.height / 2;
+      s.setField("items", [...s.items, { id: "lamp", type: "pole", kind: "light", label: "Street light", x, y, rotation: 0, height: 18 }]);
+      return { x, y };
+    });
+    const p = await screenOf(page, at.x, at.y);
+    await page.keyboard.press("c");
+    await page.mouse.click(p.x + 3, p.y + 2);
+    await expect.poll(async () => (await itemsOfType(page, "camera")).length).toBe(1);
+    const [cam] = await itemsOfType(page, "camera");
+    expect([cam.x, cam.y, cam.height, cam.mount?.type]).toEqual([at.x, at.y, 14, "free"]);
+    // From the pole's panel
+    await page.evaluate(() => (window as any).__scpSelect("lamp"));
+    await page.getByTestId("pole-camera").click();
+    await expect.poll(async () => (await itemsOfType(page, "camera")).length).toBe(2);
+    expect((await itemsOfType(page, "camera")).every(c => c.x === at.x && c.y === at.y)).toBe(true);
+  });
+
   test("aim handle points the camera where it is dragged (rotation and tilt)", async ({ page }) => {
     await placeWithKey(page, "c", 0.5, 0.5);
     const [cam] = await itemsOfType(page, "camera");
@@ -226,4 +247,25 @@ test.describe("cameras", () => {
     const [after] = await itemsOfType(page, "camera");
     expect(Math.round((after.rotation - cam.rotation + 360) % 360)).toBe(90);
   });
+});
+
+test("a camera off to the side of the front door says it sees faces side-on; one in front doesn't", async ({ page }) => {
+  await withOsm(page);
+  await importSite(page);
+  const door = (await itemsOfType(page, "target")).find((t: any) => t.label === "Front door")!;
+  const house = (await itemsOfType(page, "building")).find((b: any) => b.mine)!;
+  // The way the door faces: out from the house's middle through the spot
+  const ox = door.x - house.x, oy = door.y - house.y, len = Math.hypot(ox, oy), ux = ox / len, uy = oy / len;
+  const place = async (id: string, x: number, y: number) => {
+    const rot = (Math.atan2(door.y - y, door.x - x) * 180) / Math.PI;
+    await page.evaluate(c => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev.filter((i: any) => i.type !== "camera"), { id: c.id, type: "camera", x: c.x, y: c.y, rotation: c.rot, label: "Door cam", description: "", fov: 60, hFov: 60, range: 120, color: "#3b82f6", pitch: -15, height: 8 }]), { id, x, y, rot });
+    await page.evaluate(i => (window as any).__scpSelect(i), id);
+  };
+  // Along the wall, 14 ft to the side and 2 ft out: side-on
+  await place("side", door.x - uy * 14 + ux * 2, door.y + ux * 14 + uy * 2);
+  await expect(page.getByTestId("camera-verdict")).toContainText("Sees Front door from the side");
+  // 14 ft straight out in front: no such advice
+  await place("front", door.x + ux * 14, door.y + uy * 14);
+  await expect(page.getByTestId("camera-verdict")).toContainText("Front door");
+  await expect(page.getByTestId("camera-verdict")).not.toContainText("from the side");
 });

@@ -142,6 +142,11 @@ test.describe("3D, camera views and report", () => {
     await expect.poll(look, { timeout: 15_000 }).toMatchObject({ walls: "brick.jpg", roof: "roofmetal.jpg" });
     const [after] = await itemsOfType(page, "building");
     expect([after.siding, after.roofing]).toEqual(["brick", "metal"]);
+    // The roof's color (GlideLine's roof colors; an imported one's is read from the photo)
+    await page.getByTestId("building-roof-color").getByRole("button", { name: "Roof color: Barn red" }).click();
+    await expect.poll(async () => (await itemsOfType(page, "building"))[0].roofColor).toBe("#7f2a24");
+    await page.getByTestId("building-roof-color").getByRole("button", { name: "Natural" }).click();
+    await expect.poll(async () => (await itemsOfType(page, "building"))[0].roofColor).toBeUndefined();
   });
 
   test("the camera view is a window you can move and resize; it starts centered", async ({ page }) => {
@@ -159,12 +164,16 @@ test.describe("3D, camera views and report", () => {
 
     // Drag it by the title bar
     const bar = (await win.getByTestId("window-titlebar").boundingBox())!;
-    await drag(page, { x: bar.x + 60, y: bar.y + bar.height / 2 }, { x: bar.x - 140, y: bar.y + bar.height / 2 - 200 });
+    // (100 px left: well clear of the map card's edge, where it would snap flush)
+    await drag(page, { x: bar.x + 60, y: bar.y + bar.height / 2 }, { x: bar.x - 40, y: bar.y + bar.height / 2 - 200 });
     const moved = (await win.boundingBox())!;
-    expect(moved.x).toBeCloseTo(box.x - 200, -1);
+    expect(moved.x).toBeCloseTo(box.x - 100, -1);
     expect(moved.y).toBeCloseTo(box.y - 200, -1);
 
-    // Resize from the corner; the picture gets bigger too
+    // Resize from the corner; the picture gets bigger too (once it has settled: let go near an
+    // edge, it slides flush against it)
+    let last = -1;
+    await expect.poll(async () => { const x = (await win.boundingBox())!.x; const still = Math.abs(x - last) < 0.5; last = x; return still; }, { intervals: [200] }).toBe(true);
     const grip = (await win.getByTestId("window-resize").boundingBox())!;
     await drag(page, { x: grip.x + 8, y: grip.y + 8 }, { x: grip.x + 128, y: grip.y + 8 });
     expect((await win.boundingBox())!.width).toBeCloseTo(box.width + 120, -1);
@@ -239,6 +248,14 @@ test.describe("3D, camera views and report", () => {
     await page.getByTestId("tree-new-shape").click();
     await expect.poll(() => page.evaluate(() => typeof (window as any).__scpProject().items.find((i: any) => i.id === "t1").seed)).toBe("number");
     await expect.poll(async () => (await leaves())?.geo).not.toBe(maple);
+    // Its shape: where the branches start (low branches hide what's behind them), and a lean
+    const reshaped = (await leaves())!.geo;
+    await page.getByTestId("tree-shape").locator("summary").click();
+    await page.getByLabel("Branches start, percent up the trunk").fill("60");
+    await expect.poll(() => page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.id === "t1").crownBase)).toBe(0.6);
+    await expect.poll(async () => (await leaves())?.geo).not.toBe(reshaped);
+    await page.getByLabel("Lean in degrees").fill("12");
+    await expect.poll(() => page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.id === "t1").lean)).toBe(12);
     // Looking through a camera, the trees are drawn together (instanced), the same trees
     await page.evaluate(() => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "t2", type: "tree", x: 430, y: 300, rotation: 0, radius: 10, height: 28, color: "#4a7a3a", treeType: "conifer" }, { id: "c1", type: "camera", x: 400, y: 380, rotation: -90, label: "Camera 1", description: "", fov: 90, hFov: 90, range: 200, color: "#3b82f6", pitch: -5, height: 8 }]));
     await page.evaluate(() => (window as any).__scpSelect("c1"));
@@ -273,8 +290,31 @@ test.describe("3D, camera views and report", () => {
     await expect(popup.getByText("Camera schedule")).toBeVisible({ timeout: 15_000 });
     await expect(popup.locator("#camera-schedule tbody tr")).toHaveCount(1);
     await expect(popup.locator("#camera-schedule tbody tr")).toContainText("11 ft");
-    await expect(popup.locator("#parts-list tbody tr")).toHaveCount(1);
-    await expect(popup.locator("img")).toHaveCount(2); // site plan + camera view
+    await expect(popup.locator("#parts-list tbody tr:not(.install-part)")).toHaveCount(1);
+    // (and what installing it takes: a junction box, PoE, the drive, battery backup, connectors)
+    await expect(popup.locator("#parts-list tr.install-part")).toHaveCount(5);
+    await expect(popup.locator("img")).toHaveCount(3); // site plan + the camera's view by day and at night
+    // Its install sheet, and what to do before installing
+    const sheet = popup.locator(".install-sheet");
+    await expect(sheet).toHaveCount(1);
+    await expect(sheet).toContainText("Middle of the picture");
+    await expect(sheet).toContainText("At night (infrared)");
+    await expect(sheet).toContainText("W at night, PoE (802.3af)");
+    await expect(popup.locator("#before-you-install li")).toHaveCount(8);
+  });
+
+  test("a camera whose view takes in a building that isn't yours says to set a privacy zone, in its panel and the report", async ({ page, context }) => {
+    await importSite(page);
+    // A camera aimed at the second building (imported, not yours)
+    const b2 = (await itemsOfType(page, "building")).find((b: any) => !b.mine)!;
+    await page.evaluate(b => (window as any).__scpProject().setField("items", (prev: any[]) => [...prev, { id: "cp", type: "camera", x: b.x - 60, y: b.y, rotation: 0, label: "Side yard", description: "", fov: 90, hFov: 90, range: 200, color: "#3b82f6", pitch: -10, height: 9 }]), b2);
+    await page.evaluate(() => (window as any).__scpSelect("cp"));
+    await expect(page.getByTestId("camera-verdict")).toContainText("Its view takes in");
+    await expect(page.getByTestId("camera-verdict")).toContainText("privacy zone");
+    await page.locator('nav[aria-label="Steps"] button').nth(4).click();
+    const [popup] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Download PDF report" }).click()]);
+    await popup.waitForLoadState();
+    await expect(popup.locator('.install-sheet[data-camera="1"]')).toContainText("mask their windows and doors with a privacy zone", { timeout: 15_000 });
   });
 
   test("PDF report includes the coverage checklist; camera list downloads as CSV", async ({ page, context }) => {
