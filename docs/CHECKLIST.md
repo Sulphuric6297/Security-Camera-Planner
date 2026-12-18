@@ -48,6 +48,9 @@ here; when one is left out on purpose, say why here. Never drop an item silently
 15. "so add those services that you left out" (the photo services and near-infrared left out under
     request 12's stricter reading: section E)
 
+16. "so many bugs. and the ground doesn't work like it should be. works nothing like glideline"
+    (section G)
+
 ## Done
 
 - [x] Tree models from GlideLine (ez-tree, species, New shape) — PR #1 (requests 1, 4)
@@ -201,6 +204,25 @@ built and tested, or left out with its reason. See `docs/REDESIGN.md`, Round 6.
 - [x] The app's theme throughout (the purple buttons emerald; blue only for night) — built, in PR #3
 - [x] ~~Real camera models' own power draw~~ left out for now: the catalog has no power figures;
       the estimate by resolution and infrared reach is what installers use to size a supply
+
+## G. The ground as GlideLine's, and the bugs (request 16)
+
+- [ ] Compare the ground with GlideLine's, side by side on screen and in code; write down every
+      difference — done (`docs/REDESIGN.md`, Round 7), in PR #4
+- [ ] Make the ground work as GlideLine's does (each difference fixed, or left out with its reason):
+  - [ ] Lit as GlideLine lights it (neutral tone curve at its exposure, its sun and sky fill): the
+        lawn was dark and grey — built, in PR #4
+  - [ ] Sky, haze and land to the horizon in the map's 3D view as it tilts (was a black void) — built, in PR #4
+  - [ ] The Ground tool's brush: dabs along the stroke (it raised by time per frame, so a slow
+        screen built a 196 ft spike), only the ground redrawn while painting, saved once when you
+        let go (a 20-step stroke took 157 s); Raise, Lower, Flatten, Smooth and Restore, size in
+        feet and strength 1 to 10 — built, in PR #4
+  - [ ] The Ground panel: the brushes first, the elevation data folded away — built, in PR #4
+  - [x] ~~GlideLine's painted "course ground"~~ left out: GlideLine paints a designed course; this app
+        shows the real place, its photo and what's measured on it
+  - [x] ~~Grass tufts in rough~~ left out: a home's yard is lawn (grass blades are in)
+- [ ] Hunt the bugs: use every step on screen, desktop and phone; list each bug found here, fix it
+      with a test that fails without the fix
 
 ## D. Confirm all of it (request 11)
 

@@ -443,6 +443,21 @@ What changed:
 | Faces at a door seen side-on weren't caught | A camera well round to the side of a door (over 50° off its front) says so, with the fix: mount it more in front |
 | Purple buttons off the app's theme | Emerald throughout; blue stays only for night |
 
+## Round 7: the ground as GlideLine's (request 16)
+
+Seen side by side on both apps' made-up test sites (2D, 3D from above, 3D low, a camera's
+picture), and read in both apps' code (`viewport/ground.ts`, the views' render and light, the
+Ground tool):
+
+| Difference | GlideLine | This app was | Now |
+| --- | --- | --- | --- |
+| Light | Neutral tone curve at exposure 2, sun 5, sky fill 0.5 scaled to the sun, shadows' depth 0.65 | Filmic curve at 1.05, sun 2.4: a dark, grey lawn with near-black shadows | GlideLine's |
+| The map's 3D view | Tilted toward the horizon: sky, haze and the land out to it, blending in with the tilt; from above, a dark surround | A black void past the site at any tilt (the land beyond was drawn only in camera pictures) | GlideLine's |
+| Ground brush | A dab every quarter-brush along the stroke and every 90 ms held still; only the ground reshapes while painting; saved once at the end | Raised by time on every frame and saved every frame: everything on the ground rebuilt each frame (a 20-step stroke took 157 s here), and a slow screen piled a 196 ft spike in one spot | GlideLine's, with held-still time counted in real time so a slow device raises as much |
+| Brushes | Raise, Lower, Flatten, Smooth, Restore (as imported); size in feet, strength 1 to 10 | Sculpt (Shift lowers), Smooth, Flatten to a typed level; size in grid tiles, strength 5 to 100, falloff | GlideLine's five (Shift still lowers with Raise) |
+| The panel | The brush and its size and strength only | Re-import, overlays, a GeoTIFF guide and DEM alignment above the brushes | The brushes first; Elevation data folded below |
+| The ground's look | A painted course (designed lawn, fairways) | The real photo with its photographed ground scans | Kept: this app recreates the real place |
+
 ## Principles for every change
 - Keep the plan the single canvas. Steps only change the panel and hints, never lock the user in.
 - Every action is undoable. Use toasts with Undo, not confirm dialogs.
