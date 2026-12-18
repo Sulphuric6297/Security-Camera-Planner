@@ -198,6 +198,26 @@ export const project = (page: Page): Promise<ProjectSnapshot> =>
 
 export const itemsOfType = async (page: Page, type: string) => (await project(page)).items.filter(i => i.type === type);
 
+/** What the autosave has written so far (null before it first saves): the number of each kind of
+ * item and of terrain heights. Wait on this before a reload: on a slow computer an import's last
+ * pieces keep putting the autosave off, so a fixed wait can reload before the plan is written. */
+export const savedPlan = (page: Page) => page.evaluate(() => new Promise<{ types: Record<string, number>; terrainKeys: number } | null>(resolve => {
+  const req = indexedDB.open("security-camera-planner", 1);
+  req.onupgradeneeded = () => req.result.createObjectStore("kv");
+  req.onerror = () => resolve(null);
+  req.onsuccess = () => {
+    const get = req.result.transaction("kv", "readonly").objectStore("kv").get("current-project");
+    get.onerror = () => resolve(null);
+    get.onsuccess = () => {
+      const d = get.result;
+      if (!d) return resolve(null);
+      const types: Record<string, number> = {};
+      for (const i of d.items ?? []) types[i.type] = (types[i.type] ?? 0) + 1;
+      resolve({ types, terrainKeys: Object.keys(d.terrainHeights ?? {}).length });
+    };
+  };
+}));
+
 export const terrainRelief = async (page: Page) => {
   const values = Object.values((await project(page)).terrainHeights) as number[];
   if (!values.length) return 0;

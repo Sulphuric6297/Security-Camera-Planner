@@ -1,4 +1,4 @@
-import { test, expect, importSite, itemsOfType, placeWithKey, project } from "./fixtures";
+import { test, expect, importSite, itemsOfType, placeWithKey, project, savedPlan } from "./fixtures";
 
 test.describe("saving & loading", () => {
   test("autosave restores the plan after a reload", async ({ page }) => {
@@ -97,9 +97,10 @@ test.describe("saving & loading", () => {
 
 test("after a reload the restored site fills the map, not a corner of it", async ({ page }) => {
   await importSite(page);
-  await page.waitForTimeout(1500); // autosave
+  // (until the autosave holds the imported plan, not a fixed wait: see savedPlan)
+  await expect.poll(async () => (await savedPlan(page))?.types.building ?? 0, { timeout: 30_000 }).toBe(2);
   await page.reload();
-  await expect.poll(async () => (await itemsOfType(page, "building")).length).toBe(2);
+  await expect.poll(async () => (await itemsOfType(page, "building")).length, { timeout: 20_000 }).toBe(2);
   const fits = () => page.evaluate(() => {
     const v = (window as any).__scpView, s = (window as any).__scpProject();
     const plan = document.querySelector('[data-testid="plan"]')!.getBoundingClientRect();

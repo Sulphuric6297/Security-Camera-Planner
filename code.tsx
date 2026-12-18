@@ -2963,8 +2963,9 @@ export default function SecurityPlanner() {
       if (settings.demAlignTool) setDemAlignTool(settings.demAlignTool);
     }
     // The whole plan in view (it opened zoomed out with the site in a corner, the view fitted to the
-    // empty plan before this one came in)
-    requestFit(null);
+    // empty plan before this one came in). It opens there at once: flying in took many seconds on a
+    // slow computer.
+    requestFit(null, { animate: false });
   };
 
   const buildProjectData = (includeTerrain = true, hasTerrain = false) => ({
@@ -3375,9 +3376,9 @@ export default function SecurityPlanner() {
     return { minX: item.x - r, minY: item.y - r, maxX: item.x + r, maxY: item.y + r };
   };
   // Fit requests run after the map view has the latest plan (e.g. right after an import).
-  const fitRequestRef = useRef<{ bounds: Bounds | null; minSpan?: number; margin?: number } | null>(null);
+  const fitRequestRef = useRef<{ bounds: Bounds | null; minSpan?: number; margin?: number; animate?: boolean } | null>(null);
   const [fitSignal, setFitSignal] = useState(0);
-  function requestFit(bounds: Bounds | null, opts: { minSpan?: number; margin?: number } = {}) {
+  function requestFit(bounds: Bounds | null, opts: { minSpan?: number; margin?: number; animate?: boolean } = {}) {
     fitRequestRef.current = { bounds, ...opts };
     setFitSignal(s => s + 1);
   }
@@ -3386,8 +3387,8 @@ export default function SecurityPlanner() {
     const view = viewRef.current;
     if (!req || !view) return;
     fitRequestRef.current = null;
-    if (req.bounds) view.fitBounds(req.bounds, { minSpan: req.minSpan, margin: req.margin });
-    else view.fitSite();
+    if (req.bounds) view.fitBounds(req.bounds, { minSpan: req.minSpan, margin: req.margin, animate: req.animate });
+    else view.fitSite(req.animate ?? true);
   }, [fitSignal]);
   const zoomToBounds = (b: Bounds | null, minSpanFt = 60) => {
     if (!b) return;
