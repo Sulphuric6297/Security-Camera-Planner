@@ -97,9 +97,20 @@ test.describe("saving & loading", () => {
 
 test("after a reload the restored site fills the map, not a corner of it", async ({ page }) => {
   await importSite(page);
-  await page.waitForTimeout(1500); // autosave
+  // (until the autosave holds the imported plan: on a slow computer the import's last pieces keep
+  // putting it off, so a fixed wait could reload before it was written)
+  const savedBuildings = () => page.evaluate(() => new Promise<number>(resolve => {
+    const req = indexedDB.open("security-camera-planner", 1);
+    req.onerror = () => resolve(-1);
+    req.onsuccess = () => {
+      const get = req.result.transaction("kv", "readonly").objectStore("kv").get("current-project");
+      get.onsuccess = () => resolve((get.result?.items ?? []).filter((i: any) => i.type === "building").length);
+      get.onerror = () => resolve(-1);
+    };
+  }));
+  await expect.poll(savedBuildings, { timeout: 30_000 }).toBe(2);
   await page.reload();
-  await expect.poll(async () => (await itemsOfType(page, "building")).length).toBe(2);
+  await expect.poll(async () => (await itemsOfType(page, "building")).length, { timeout: 20_000 }).toBe(2);
   const fits = () => page.evaluate(() => {
     const v = (window as any).__scpView, s = (window as any).__scpProject();
     const plan = document.querySelector('[data-testid="plan"]')!.getBoundingClientRect();
