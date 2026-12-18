@@ -109,8 +109,17 @@ export class Ground {
     return skirt;
   }
 
+  private lastDoc: ViewDoc | null = null;
+  /** The ground alone reshaped to heights being painted (GlideLine's): nothing else on it moves
+   * till the stroke is done and they're the plan's own. */
+  previewHeights(heights: Record<string, number>) {
+    if (!this.lastDoc || !this.terrain) return;
+    this.reshape({ ...this.lastDoc, heights });
+  }
+
   /** Rebuilds what changed. Returns true when anything did. */
   update(doc: ViewDoc) {
+    this.lastDoc = doc;
     const bg = doc.background;
     const key = JSON.stringify([doc.canvas, doc.gridSize, bg.rect, bg.opacity, !!bg.url, doc.showGrid]);
     let changed = false;
@@ -326,7 +335,9 @@ export class Ground {
     const { width, height } = doc.canvas;
     const terrain = new THREE.Mesh(
       this.draped(doc, 0, 0, width, height, 0),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.97, metalness: 0 })
+      // (lit by the sun and the sky as the photo over it is, never mirroring the sky: at a low
+      // angle a bright sky washed the grass out to white; GlideLine's)
+      new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0 })
     );
     addGroundDetail(terrain.material as THREE.Material, this.terrainDetail);
     terrain.name = "terrain-mesh";

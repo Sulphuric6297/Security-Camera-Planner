@@ -53,13 +53,19 @@ import { Ground } from "./ground";
 import { buildCoverageFan, buildFrustumLines } from "./coverage";
 import { fenceWalls } from "../lib/fenceLine";
 import type { P, ViewCallbacks, ViewDoc, ViewInfo, ViewTool } from "./types";
+import { dab, dabAmount, type GroundBrush } from "../lib/brush";
 
 CameraControls.install({ THREE });
 const { ACTION } = CameraControls;
 
 const DEG = Math.PI / 180;
-const SUN_INTENSITY = 2.4;
-const HEMI_INTENSITY = 0.9;
+// GlideLine's light: a strong sun, a sky that fills the shadows, under a neutral tone curve at
+// twice the exposure (a filmic curve darkened and greyed the lawn)
+const SUN_INTENSITY = 5;
+const HEMI_INTENSITY = 0.7;
+const EXPOSURE = 2;
+/** How dark the shadows are (0: barely, 1: deep): GlideLine's default. */
+const SHADOWS = 0.65;
 const CLICK_PX = 4;
 const TILT_TOP = 8 * DEG;
 const DEFAULT_TILT = 52 * DEG;
@@ -71,7 +77,7 @@ const SHADOW_SOFT = 3;
 /** How much the sky itself lights things, once its photo is in (its picture as the environment:
  * blue from above, the ground's color from below). A studio's even light, before it, lit every
  * side as brightly and washed the shade out of light surfaces. */
-const SKY_FILL = 0.55;
+const SKY_FILL = 0.5;
 
 type Drag = { move: (e: PointerEvent) => void; end: (e: PointerEvent) => void };
 type Handle = {
@@ -162,7 +168,7 @@ export class SiteView {
   private heightsRef: unknown = null;
   private selectedId: string | null = null;
   private hoverId: string | null = null;
-  private tool: ViewTool = { mode: "select", terrain: false, terrainTool: "sculpt", brushRadius: 40, aimingCameraId: null, vertexInsert: false, mapMove: false, preview: null, opening: null };
+  private tool: ViewTool = { mode: "select", terrain: false, terrainTool: "raise", brushRadius: 40, aimingCameraId: null, vertexInsert: false, mapMove: false, preview: null, opening: null };
   private raycaster = new THREE.Raycaster();
   private dirty = true;
   private shadowsDirty = true;
@@ -216,13 +222,15 @@ export class SiteView {
   private hemi = new THREE.HemisphereLight(0xeef4ff, 0x6b6250, HEMI_INTENSITY);
   private irLight = new THREE.SpotLight(0xffffff, 0, 0, 0.6, 0.5, 2);
   private groundTone: { src: unknown; color: THREE.Color } | null = null;
+  /** How much the sky's photo lights the scene (placeSun sets it with the sun's height). */
+  private skyFill = SKY_FILL;
 
   constructor(private container: HTMLDivElement, private cb: ViewCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // (soft shadow edges with no checkerboard, the same on every device: GlideLine's filter)
@@ -1099,7 +1107,12 @@ export class SiteView {
     this.ground.detailActive(dist < 250 * this.upf());
     this.updateGrass(this.camera.position);
     this.updateForests(this.camera.position);
+    // Tilted, the site is a place (GlideLine's): sky, haze and the land out to the horizon
+    const tilted = this.controls.polarAngle > TILT_TOP;
+    const restore = tilted ? this.mapAtmosphere() : null;
+    if (!tilted) this.lastMapLand = 0;
     this.renderer.render(this.scene, this.camera);
+    restore?.();
     this.layout();
     const info = this.viewInfo();
     const key = `${info.heading.toFixed(2)}|${info.tiltDeg.toFixed(2)}|${info.pxPerUnit.toFixed(5)}|${info.width}|${info.height}|${this.camera.position.x.toFixed(2)}|${this.camera.position.z.toFixed(2)}`;
@@ -1113,6 +1126,64 @@ export class SiteView {
       }
     }
   }
+
+  /** How much the map's 3D view shows land and sky (0: looked down on, the land round the site a
+   * dark surround like the app's backdrop; 1: near the horizon), from how far it's tilted. */
+  mapLand() {
+    const pol = this.controls.polarAngle, low = clamp((pol - 1.24) / 0.26, 0, 1);
+    return low * low * (3 - 2 * low);
+  }
+  private backdrop = new THREE.Color();
+  /**
+   * Sky, haze and the land out to the horizon in the map's 3D view, for one picture (GlideLine's
+   * atmosphere): as the view comes down toward the horizon the dark surround turns to land under
+   * its haze and the sky shows over it. Returns how to put the map's backdrop back.
+   */
+  private mapAtmosphere() {
+    const doc = this.doc;
+    if (!doc) return null;
+    const land = this.mapLand();
+    const span = this.siteSpan(), upf = this.upf();
+    const cam = this.camera;
+    const tone = this.photoTone().clone().multiplyScalar(1.3);
+    // (the land round the site: dark from above, the photo's own green near the horizon)
+    const skirt = this.ground.landscape(doc, this.backdrop.set(0x1a1f24).lerp(tone, land).clone());
+    skirt.visible = true;
+    this.horizon.scale.setScalar(span * 12);
+    this.horizon.position.set(doc.canvas.width / 2, this.minGround() - 0.3 * upf, doc.canvas.height / 2);
+    (this.horizon.material as THREE.MeshLambertMaterial).color.copy(skirt.material instanceof THREE.MeshLambertMaterial ? skirt.material.color : tone);
+    this.horizon.visible = true;
+    const bg = this.scene.background, fog = this.scene.fog;
+    const photo = land > 0.001 && this.photoSky.ready() ? this.photoSky.mesh : null;
+    const haze = photo && this.photoSky.horizon ? this.photoSky.horizon : new THREE.Color(SKY_HAZE);
+    if (land > 0.001) {
+      if (photo) {
+        photo.visible = true;
+        photo.position.copy(cam.position);
+        photo.scale.setScalar(cam.far * 0.9);
+        photo.updateMatrixWorld();
+      } else {
+        this.skyDome.visible = true;
+        this.skyDome.position.copy(cam.position);
+        this.skyDome.scale.setScalar(cam.far * 0.9);
+        this.skyDome.updateMatrixWorld();
+      }
+      // (thin haze over the site, thick toward the horizon: distance reads as distance)
+      this.scene.fog = new THREE.Fog(haze, span * (1.2 + 2 * (1 - land)), span * (6 + 10 * (1 - land)));
+      this.scene.background = land >= 0.999 ? haze : this.backdrop.set(0x1a1f24).lerp(haze, land).clone();
+    }
+    this.lastMapLand = land;
+    return () => {
+      skirt.visible = false;
+      this.horizon.visible = false;
+      this.skyDome.visible = false;
+      if (this.photoSky.mesh) this.photoSky.mesh.visible = false;
+      this.scene.fog = fog;
+      this.scene.background = bg;
+    };
+  }
+  /** For tests: how much land and sky the map's last picture showed (0 to 1). */
+  lastMapLand = 0;
 
   private resize() {
     const r = this.container.getBoundingClientRect();
@@ -1157,7 +1228,10 @@ export class SiteView {
     this.photoSky.update(this.skyDir);
     this.updateSkyEnv();
     this.sun.intensity = SUN_INTENSITY * strength;
-    this.hemi.intensity = HEMI_INTENSITY * (0.45 + 0.55 * Math.min(1, strength * 1.2));
+    // (GlideLine's: the sky's light fills the shadows, less of it the darker they're meant to be)
+    this.hemi.intensity = HEMI_INTENSITY * (0.45 + 0.55 * Math.min(1, strength * 1.2)) * (1.55 - 0.85 * SHADOWS);
+    this.skyFill = SKY_FILL * Math.min(1, strength * 1.2) * (1.55 - 0.85 * SHADOWS);
+    if (this.scene.environment === this.skyEnv?.texture) this.scene.environmentIntensity = this.skyFill;
     this.sun.position.copy(center).add(dir.multiplyScalar(span * 1.5));
     this.sun.target.position.copy(center);
     const cam = this.sun.shadow.camera;
@@ -1279,7 +1353,7 @@ export class SiteView {
     this.skyEnv?.dispose();
     this.skyEnv = rt;
     this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = SKY_FILL;
+    this.scene.environmentIntensity = this.skyFill;
     // (water mirrors the same sky, and glitters where the sun is)
     setWaterSky(rt.texture);
     waterUniforms.uSunDir.value.copy(this.skyDir);
@@ -3163,7 +3237,96 @@ export class SiteView {
     };
   }
 
+  /**
+   * A stroke of the ground brush (GlideLine's): a dab where it starts, more along the way (a
+   * quarter of the brush apart) and every 90 ms while it's held still. While painting only the
+   * ground reshapes, once a frame at most; the heights are the plan's own once, when it ends.
+   */
+  private sculptStroke(e: PointerEvent) {
+    const doc = this.doc;
+    const g0 = this.groundAt(e.clientX, e.clientY);
+    if (!doc || !g0) return;
+    const t = this.tool.terrainTool;
+    const brush: GroundBrush = t === "raise" && e.shiftKey ? "lower" : (t as GroundBrush);
+    const amount = dabAmount(brush, this.tool.brushStrength ?? 5, this.upf());
+    const r = this.tool.brushRadius;
+    const heights: Record<string, number> = { ...doc.heights };
+    this.strokes++;
+    const original: Record<string, number> = { ...(doc.terrainOriginal ?? {}) };
+    const { width: W, height: H } = doc.canvas;
+    const level = this.h(g0.x, g0.z);
+    let last: P = { x: g0.x, y: g0.z }, frame = 0;
+    const id = e.pointerId;
+    const put = (p: P) => dab(heights, doc.gridSize, W, H, p, r, brush, amount, level, original);
+    const show = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; this.ground.previewHeights(heights); this.invalidate(); });
+    };
+    put(last);
+    show();
+    this.drawBrush(g0);
+    this.setDragging(true);
+    // (held still: a dab every 90 ms of real time, however busy the page is, so a slow device
+    // raises the ground as much as a quick one in the same hold)
+    // (held still: a dab for every 90 ms of real time, however busy the page is, so a slow device
+    // raises the ground as much as a quick one in the same hold. They're put one tick late: after
+    // a long stalled frame the moves queued meanwhile come next, and if one does, the brush wasn't
+    // held still after all and the ground mustn't pile up where it only was)
+    let dabbedAt = performance.now(), pending = 0, moved = false;
+    const settle = (final: boolean) => {
+      const now = performance.now();
+      if (moved) { moved = false; pending = 0; dabbedAt = Math.max(dabbedAt, now - 90); return; }
+      const n = pending + (final ? Math.floor((now - dabbedAt) / 90) : 0);
+      for (let k = 0; k < Math.min(n, 60); k++) put(last);
+      if (n > 0) show();
+      if (final) return;
+      pending = Math.floor((now - dabbedAt) / 90);
+      dabbedAt += pending * 90;
+    };
+    const catchUp = () => settle(false);
+    const hold = window.setInterval(catchUp, 90);
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      // (the ground as it was before this stroke: the brush stays on the spot pointed at, not on
+      // the hill it's raising)
+      const g = this.groundAtFlat(ev.clientX, ev.clientY, level);
+      if (!g) return;
+      const p = { x: g.x, y: g.z };
+      const d = Math.hypot(p.x - last.x, p.y - last.y), step = Math.max(1, r / 4);
+      for (let k = 1; k <= Math.floor(d / step); k++) put({ x: last.x + ((p.x - last.x) * k * step) / d, y: last.y + ((p.y - last.y) * k * step) / d });
+      if (d >= step) last = p;
+      // (moving, the dabs go along the way: at most one more for the time since the last move)
+      moved = true;
+      this.drawBrush(g);
+      show();
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      window.clearInterval(hold);
+      settle(true);
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      this.setDragging(false);
+      this.cb.onTerrainStroke?.(heights, original);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  /** For tests: ground brush strokes begun (each saved once, when it ends). */
+  strokes = 0;
+  /** Where a screen point meets level ground at height `y` (world units). */
+  private groundAtFlat(clientX: number, clientY: number, y: number) {
+    const out = new THREE.Vector3();
+    return this.ray(clientX, clientY).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), out) ? out : null;
+  }
+
   private terrainStroke(e: PointerEvent) {
+    const t = this.tool.terrainTool;
+    if (t !== "woods" && t !== "paint") { this.sculptStroke(e); return; }
     const g = this.groundAt(e.clientX, e.clientY);
     if (!g) return;
     let point: P = { x: g.x, y: g.z };
@@ -3216,7 +3379,7 @@ export class SiteView {
     }
     pos.needsUpdate = true;
     const t = this.tool.terrainTool;
-    (this.brush.material as THREE.LineBasicMaterial).color.setHex(t === "sculpt" ? 0xf59e0b : t === "smooth" ? 0x38bdf8 : t === "woods" ? 0x22c55e : t === "paint" ? 0xa3e635 : 0x818cf8);
+    (this.brush.material as THREE.LineBasicMaterial).color.setHex(t === "raise" ? 0xf59e0b : t === "lower" ? 0xf97316 : t === "smooth" ? 0x38bdf8 : t === "restore" ? 0xe2e8f0 : t === "woods" ? 0x22c55e : t === "paint" ? 0xa3e635 : 0x818cf8);
     this.brush.visible = true;
     this.invalidate();
   }
