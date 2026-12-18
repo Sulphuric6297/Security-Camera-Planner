@@ -297,6 +297,10 @@ test.describe("3D, camera views and report", () => {
     await page.getByRole("tab", { name: "Camera wall: every camera's view" }).click();
     await expect(page.locator(".react-grid-item")).toHaveCount(2);
     await expect(page.locator(".react-grid-item img").first()).toHaveAttribute("src", /^data:image\/png/);
+    // Each tile's button says it once (it read "+ + Add to Report", its icon and a typed plus)
+    const add = page.getByTitle("Add this camera view to the report");
+    await expect(add).toHaveCount(2);
+    await expect(add.first()).toHaveText("Add to Report");
   });
 
   test("PDF report includes the camera schedule and views", async ({ page, context }) => {

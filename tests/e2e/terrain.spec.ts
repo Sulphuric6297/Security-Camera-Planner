@@ -115,6 +115,7 @@ pure.describe("the ground brush (GlideLine's): one dab, soft at its edge (pure l
     pureExpect(h["100,100"]).toBeUndefined(); // (back to level: nothing kept)
     pureExpect(dabAmount("raise", 5, 1)).toBeCloseTo(0.6, 5);
     pureExpect(dabAmount("smooth", 5, 1)).toBeCloseTo(0.25, 5);
+    pureExpect(dabAmount("restore", 10, 1)).toBe(1);
   });
   pure("flatten levels toward the start's height; smooth evens a spike; restore puts the ground back as imported", () => {
     const h: Record<string, number> = { "100,100": 10, "110,100": 4 };

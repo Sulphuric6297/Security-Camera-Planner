@@ -20,7 +20,11 @@ export const falloff = (d: number, r: number) => (d >= r ? 0 : 0.5 * (1 + Math.c
 /** How much one dab does at its middle: raise and lower, plan units of height (strength 1 to 10:
  * an eighth of a foot each); flatten, smooth and restore, how far toward their goal (0 to 1). */
 export const dabAmount = (brush: GroundBrush, strength: number, unitsPerFoot: number) =>
-  brush === "raise" || brush === "lower" ? strength * 0.12 * unitsPerFoot : Math.min(1, strength * 0.05);
+  brush === "raise" || brush === "lower" ? strength * 0.12 * unitsPerFoot
+  // (restore goes twice as far a dab: at full strength the ground under most of the brush is back
+  // as it came in with one pass)
+  : brush === "restore" ? Math.min(1, strength * 0.1)
+  : Math.min(1, strength * 0.05);
 
 /**
  * One dab at `at` (plan units). `level`: the height flatten levels to. Grid points outside the

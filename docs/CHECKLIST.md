@@ -222,7 +222,18 @@ built and tested, or left out with its reason. See `docs/REDESIGN.md`, Round 6.
         shows the real place, its photo and what's measured on it
   - [x] ~~Grass tufts in rough~~ left out: a home's yard is lawn (grass blades are in)
 - [ ] Hunt the bugs: use every step on screen, desktop and phone; list each bug found here, fix it
-      with a test that fails without the fix
+      with a test that fails without the fix. Found and fixed, each with a test that fails without
+      the fix, in PR #4:
+  - [ ] Undo right after an import took out its buildings, trees and roads but left its photo and
+        ground: the import is now one undo step
+  - [ ] After a reload the map opened zoomed out with the site in a corner: it fits the plan now
+  - [ ] On a phone the property sat low, partly behind the sheet: fits center above the sheet
+  - [ ] The blind-spot overlay read olive brown over the lawn ("Red = not seen"): red stripes now
+  - [ ] Roofs came out nearly black: a dark gray roof on the photo was matched to Black; matched
+        now by how each swatch renders
+  - [ ] The camera wall's buttons read "+ + Add to Report"
+  - [ ] (with the ground) a ground stroke took minutes and built a spike; Restore too gentle at
+        full strength
 
 ## D. Confirm all of it (request 11)
 

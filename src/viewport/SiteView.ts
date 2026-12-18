@@ -59,6 +59,24 @@ CameraControls.install({ THREE });
 const { ACTION } = CameraControls;
 
 const DEG = Math.PI / 180;
+
+/** Diagonal red stripes on clear, for what no camera sees (made once). */
+let stripes: THREE.Texture | null = null;
+const blindStripes = () => {
+  if (stripes) return stripes;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "rgba(239, 68, 68, 0.14)";
+  g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = "rgba(239, 68, 68, 0.85)";
+  g.lineWidth = 14;
+  for (let k = -64; k <= 128; k += 32) { g.beginPath(); g.moveTo(k, 64); g.lineTo(k + 64, 0); g.stroke(); }
+  stripes = new THREE.CanvasTexture(c);
+  stripes.wrapS = stripes.wrapT = THREE.RepeatWrapping;
+  stripes.colorSpace = THREE.SRGBColorSpace;
+  return stripes;
+};
 // GlideLine's light: a strong sun, a sky that fills the shadows, under a neutral tone curve at
 // twice the exposure (a filmic curve darkened and greyed the lawn)
 const SUN_INTENSITY = 5;
@@ -517,6 +535,13 @@ export class SiteView {
   }
 
   /** Fit plan bounds in view, keeping the current rotation and tilt. */
+  /** Pixels at the bottom of the view that a panel covers (a phone's sheet and its tool bar): a fit
+   * centers what it fits in the part above them. */
+  private fitBottom = 0;
+  setFitInset(bottom: number) {
+    this.fitBottom = Math.max(0, Math.min(bottom, this.size.height * 0.7));
+  }
+
   fitBounds(b: Bounds, opts: { minSpan?: number; margin?: number; animate?: boolean } = {}) {
     const doc = this.doc;
     if (!doc) return;
@@ -524,11 +549,27 @@ export class SiteView {
     const minSpan = opts.minSpan ?? 0;
     const w = Math.max(b.maxX - b.minX, minSpan, 1) * margin;
     const d = Math.max(b.maxY - b.minY, minSpan * 0.6, 1) * margin;
-    const aspect = this.size.width / Math.max(1, this.size.height);
+    // (in the part of the view left above a bottom panel)
+    const visibleH = Math.max(1, this.size.height - this.fitBottom);
+    const aspect = this.size.width / visibleH;
     const t = Math.tan((this.camera.fov * DEG) / 2);
-    const dist = clamp(Math.max(d / (2 * t), w / (2 * t * aspect)), this.controls.minDistance, this.controls.maxDistance);
-    const cx = (b.minX + b.maxX) / 2;
-    const cy = (b.minY + b.maxY) / 2;
+    const span = (h: number) => h * (this.size.height / visibleH);
+    const dist = clamp(Math.max(span(d) / (2 * t), span(w) / (2 * t * aspect) * (visibleH / this.size.height)), this.controls.minDistance, this.controls.maxDistance);
+    let cx = (b.minX + b.maxX) / 2;
+    let cy = (b.minY + b.maxY) / 2;
+    if (this.fitBottom > 0) {
+      // (the middle moved down the screen by half the panel, along the way the screen's down points)
+      const r = this.container.getBoundingClientRect();
+      const a = this.toPlan(r.left + this.size.width / 2, r.top + this.size.height / 2);
+      const z = this.toPlan(r.left + this.size.width / 2, r.top + this.size.height / 2 + 100);
+      if (a && z) {
+        const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
+        const planPerPx = (2 * dist * t) / this.size.height;
+        const off = (this.fitBottom / 2) * planPerPx;
+        cx += ((z.x - a.x) / len) * off;
+        cy += ((z.y - a.y) / len) * off;
+      }
+    }
     const animate = opts.animate ?? true;
     void this.controls.moveTo(cx, heightAt(doc.heights, doc.gridSize, cx, cy), cy, animate);
     void this.controls.dollyTo(dist, animate);
@@ -1687,17 +1728,23 @@ export class SiteView {
     }
     const bs = doc.blindSpots;
     if (!bs) return;
-    const pos: number[] = [];
+    const pos: number[] = [], uv: number[] = [];
     const lift = 0.4 * doc.unitsPerFoot;
+    // (the stripes' pattern every 6 ft, laid in plan coordinates so neighbouring patches line up)
+    const per = 6 * doc.unitsPerFoot;
     for (const r of bs.runs) {
-      const c = [[r.x, r.y], [r.x + r.width, r.y], [r.x + r.width, r.y + r.height], [r.x, r.y + r.height]].map(([x, y]) => [x, this.h(x, y) + lift, y]);
-      pos.push(...c[0], ...c[2], ...c[1], ...c[0], ...c[3], ...c[2]);
+      const c = [[r.x, r.y], [r.x + r.width, r.y], [r.x + r.width, r.y + r.height], [r.x, r.y + r.height]];
+      const p = c.map(([x, y]) => [x, this.h(x, y) + lift, y]), t = c.map(([x, y]) => [x / per, y / per]);
+      for (const k of [0, 2, 1, 0, 3, 2]) { pos.push(...p[k]); uv.push(...t[k]); }
     }
     const group = new THREE.Group();
     if (pos.length) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      // Red stripes, out of the tone curve: the red the legend says over any ground (an even red
+      // wash over a green lawn read as olive brown)
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: blindStripes(), transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
       m.renderOrder = 4;
       m.name = "blind-spots";
       group.add(m);

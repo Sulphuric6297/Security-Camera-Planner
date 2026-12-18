@@ -30,10 +30,13 @@ export const snapRoof = (rgb: [number, number, number], mid = 56, cast: [number,
   const L = L0 - mid + 56, a = a0 - cast[0], b = b0 - cast[1];
   const C = Math.hypot(a, b), h = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
   if (C >= 13 && (h < 55 || h >= 340)) return L < 52 ? "Barn red" : "Terracotta";
-  if (C >= 9 && h >= 55 && h < 105) return L < 52 ? "Brown" : L < 64 ? "Cedar" : "Tan";
+  // (each swatch as it renders under the scene's light, about 1.4 times its own color, against the
+  // photo's own lightness: the cut-offs are the middles between them. Against the swatches' own
+  // colors, a dark gray roof on the photo came out black)
+  if (C >= 9 && h >= 55 && h < 105) return L < 46 ? "Brown" : L < 67 ? "Cedar" : "Tan";
   if (C >= 12 && h >= 105 && h < 190) return "Forest";
   if (C >= 12 && h >= 190) return "Slate blue";
-  return L < 36 ? "Black" : L < 48 ? "Charcoal" : L < 64 ? "Weathered gray" : L < 80 ? "Light gray" : "White";
+  return L < 27 ? "Black" : L < 44 ? "Charcoal" : L < 66 ? "Weathered gray" : L < 82 ? "Light gray" : "White";
 };
 
 const inside = (p: P, poly: P[]) => {

@@ -1,4 +1,4 @@
-import { test, expect, itemsOfType, placeWithKey, project } from "./fixtures";
+import { test, expect, importSite, itemsOfType, placeWithKey, project } from "./fixtures";
 
 test.describe("saving & loading", () => {
   test("autosave restores the plan after a reload", async ({ page }) => {
@@ -93,4 +93,20 @@ test.describe("saving & loading", () => {
     await page.getByTitle("Open plan").click();
     await expect(page.getByRole("list", { name: "Recent plans" }).getByRole("menuitem")).toHaveCount(2);
   });
+});
+
+test("after a reload the restored site fills the map, not a corner of it", async ({ page }) => {
+  await importSite(page);
+  await page.waitForTimeout(1500); // autosave
+  await page.reload();
+  await expect.poll(async () => (await itemsOfType(page, "building")).length).toBe(2);
+  const fits = () => page.evaluate(() => {
+    const v = (window as any).__scpView, s = (window as any).__scpProject();
+    const plan = document.querySelector('[data-testid="plan"]')!.getBoundingClientRect();
+    const a = v.toClient(0, 0), b = v.toClient(s.canvasSize.width, s.canvasSize.height);
+    if (!a || !b) return 0;
+    // (how much of the map's width or height the site takes, whichever is more)
+    return Math.max(Math.abs(b.x - a.x) / plan.width, Math.abs(b.y - a.y) / plan.height);
+  });
+  await expect.poll(fits, { timeout: 10_000 }).toBeGreaterThan(0.6);
 });

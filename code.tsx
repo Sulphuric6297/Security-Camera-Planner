@@ -284,6 +284,10 @@ export default function SecurityPlanner() {
     return () => window.removeEventListener("resize", on);
   }, []);
   const sheetPx = sheet === "peek" ? 132 : sheet === "half" ? Math.round(winH * 0.46) : winH - 56 - 8;
+  // (a fit on a phone centers what it fits above the sheet and its tool bar)
+  useEffect(() => { viewRef.current?.setFitInset(narrow ? sheetPx + 64 : 0); }, [narrow, sheetPx]);
+  // The import's own fit (the house and round it), for when its card goes
+  const importFitRef = useRef<{ bounds: Bounds; minSpan: number } | null>(null);
   // What the placing tools create (chosen in the tool panel before clicking).
   // Which kind of open part (porch, carport, patio) the add-open-part tool adds
   const [openPartKind, setOpenPartKind] = useState<OpenPartKind>("porch");
@@ -393,6 +397,9 @@ export default function SecurityPlanner() {
   const demAlignModeRef = projectRef("demAlignMode");
   const demAlignToolRef = projectRef("demAlignTool");
   const isApplyingHistoryRef = useRef(false);
+  // Held while an import runs: it saves one undo step when it's done, not one for each part as it
+  // comes in (an Undo straight after left a site with its photo but none of its buildings)
+  const historyHoldRef = useRef(false);
   const historySettingsTimerRef = useRef<number | null>(null);
   const itemsHistoryTimerRef = useRef<number | null>(null);
 
@@ -419,7 +426,7 @@ export default function SecurityPlanner() {
   const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
 
   const saveHistory = (itemsOverride?: CanvasItem[], terrainHeightsOverride?: Record<string, number>) => {
-    if (isApplyingHistoryRef.current) return;
+    if (isApplyingHistoryRef.current || historyHoldRef.current) return;
     const state: HistoryState = {
       items: structuredClone(itemsOverride || currentItemsRef.current),
       terrainHeights: terrainHeightsOverride || terrainHeightsRef.current,
@@ -1136,6 +1143,7 @@ export default function SecurityPlanner() {
       }
     }
     setSiteLocation(location);
+    historyHoldRef.current = true;
     // A row for each part on the import's checklist, ticked as each comes in
     const rows: ImportRow[] = [
       { id: "photo", label: imagery === "keep" ? "Your own map" : imagery === "streets" ? "Street map" : "Photo", state: imagery === "keep" ? "done" : "waiting" },
@@ -1384,7 +1392,7 @@ export default function SecurityPlanner() {
           const mid = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
           const nearby = newBuildings.filter(b => Math.hypot(b.x - mid.x, b.y - mid.y) < 150 * unitsPerFoot);
           const near = boundsOfPoints(nearby.flatMap(b => (b.points ?? []).map(p => ({ x: b.x + p.x, y: b.y + p.y }))));
-          if (near) requestFit(near, { margin: 1.4, minSpan: 220 * unitsPerFoot });
+          if (near) { importFitRef.current = { bounds: near, minSpan: 220 * unitsPerFoot }; requestFit(near, { margin: 1.4, minSpan: 220 * unitsPerFoot }); }
           buildingText = newBuildings.length > 0
             ? ` Added ${newBuildings.length} building${newBuildings.length === 1 ? "" : "s"}.`
             : " No buildings were added. Draw them over the satellite image with the Building tool.";
@@ -1608,8 +1616,10 @@ export default function SecurityPlanner() {
         size: `${Math.round(realWidthFt).toLocaleString()} × ${Math.round(realHeightFt).toLocaleString()} ft · ${(realWidthFt * realHeightFt / 43560).toFixed(1)} acres`,
         said: summary
       });
-      window.setTimeout(() => saveHistory(undefined, terrainHeightsRef.current), 400);
+      // (one undo step for the whole import, once what it set has settled)
+      window.setTimeout(() => { historyHoldRef.current = false; saveHistory(undefined, terrainHeightsRef.current); }, 600);
     } catch (err) {
+      window.setTimeout(() => { historyHoldRef.current = false; saveHistory(); }, 600);
       giveDem(null);
       giveOutlines([]);
       console.error("Failed to import site", err);
@@ -2952,6 +2962,9 @@ export default function SecurityPlanner() {
       if (typeof settings.demAlignMode === "boolean") setDemAlignMode(settings.demAlignMode);
       if (settings.demAlignTool) setDemAlignTool(settings.demAlignTool);
     }
+    // The whole plan in view (it opened zoomed out with the site in a corner, the view fitted to the
+    // empty plan before this one came in)
+    requestFit(null);
   };
 
   const buildProjectData = (includeTerrain = true, hasTerrain = false) => ({
@@ -5142,7 +5155,12 @@ export default function SecurityPlanner() {
       {siteReady && !showElevationDialog && (
         <SiteReady {...siteReady} narrow={narrow}
           onLook={() => { setSiteReady(null); setViewMode("iso3d"); }}
-          onStart={() => setSiteReady(null)} />
+          onStart={() => {
+            setSiteReady(null);
+            // (the property back in view above what's left of the panel, once the card's gone)
+            const f = importFitRef.current;
+            if (f) requestFit(f.bounds, { margin: 1.4, minSpan: f.minSpan }); else requestFit(null);
+          }} />
       )}
       {showElevationDialog && (
         <SiteImportDialog
@@ -6008,7 +6026,7 @@ export default function SecurityPlanner() {
                 only: selectedItem.type === "building" && selectedOpening?.id === selectedItem.id && !!(selectedItem as BuildingItem).openings?.[selectedOpening.index]
               } : null}
               snapshot={{ download: handleExportCurrent3d, addToReport: add3dToExportList }}
-              onReady={v => { viewRef.current = v; }}
+              onReady={v => { viewRef.current = v; v?.setFitInset(narrow ? sheetPx + 64 : 0); }}
               povId={povCamera ? povCamera.id : null}
               povUi={povCamera && (
                 <CameraLook

@@ -398,6 +398,11 @@ pure.describe("roof colors from the photo (pure logic)", () => {
     pureExpect(snapRoof([120, 95, 70])).toBe("Brown");
     // (on a dark photo, a roof as light as the site's middle roof is a mid gray)
     pureExpect(snapRoof([60, 60, 60], 26)).toBe("Weathered gray");
+    // A dark gray roof in the sun is charcoal, not black: the swatch that renders as light as the
+    // photo shows it (it was taken for black, and drawn nearly black)
+    pureExpect(snapRoof([78, 81, 87])).toBe("Charcoal");
+    pureExpect(snapRoof([140, 140, 136])).toBe("Weathered gray");
+    pureExpect(snapRoof([185, 185, 180])).toBe("Light gray");
   });
 });
 
@@ -534,4 +539,20 @@ pure("the photo's credit strip is hidden from the nature finder, so its dark box
   // (the bottom two rows are the lawn row above them now)
   pureExpect([...data.slice((4 * w + 1) * 4, (4 * w + 1) * 4 + 4)]).toEqual([90, 120, 60, 255]);
   pureExpect([...data.slice((2 * w) * 4, (2 * w) * 4 + 4)]).toEqual([90, 120, 60, 255]);
+});
+
+test("the import is one undo step: Undo takes the whole site back out, not its buildings alone", async ({ page }) => {
+  await withOsm(page);
+  const before = await page.evaluate(() => (window as any).__scpHistory().index);
+  await importSite(page);
+  await expect.poll(() => page.evaluate(() => (window as any).__scpHistory().index), { timeout: 10_000 }).toBe(before + 1);
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => (window as any).__scpHistory().index)).toBe(before + 1);
+  await page.keyboard.press("Control+z");
+  // (all of it gone together: the photo, the ground and everything on it)
+  await expect.poll(async () => (await project(page)).items.length).toBe(0);
+  expect((await project(page)).backgroundImg).toBeNull();
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(async () => (await itemsOfType(page, "building")).length).toBe(2);
+  expect((await project(page)).backgroundImg).not.toBeNull();
 });
