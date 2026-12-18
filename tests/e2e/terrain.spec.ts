@@ -1,6 +1,6 @@
 import { test as pure, expect as pureExpect } from "@playwright/test";
 import { dab, dabAmount } from "../../src/lib/brush";
-import { test, expect, importSite, itemsOfType, planPoint, terrainRelief, project } from "./fixtures";
+import { test, expect, importSite, itemsOfType, planPoint, terrainRelief, project, savedPlan } from "./fixtures";
 
 test.describe("terrain & elevation", () => {
   test("contours are off by default and can be toggled", async ({ page }) => {
@@ -28,9 +28,11 @@ test.describe("terrain & elevation", () => {
     const sculpted = await terrainRelief(page);
     expect(sculpted).toBeGreaterThan(reliefBefore + 5);
 
-    await page.waitForTimeout(1500); // autosave
+    // (until the autosave holds the sculpted ground, not a fixed wait: see savedPlan)
+    const sculptedKeys = Object.keys((await project(page)).terrainHeights).length;
+    await expect.poll(async () => (await savedPlan(page))?.terrainKeys ?? 0, { timeout: 30_000 }).toBe(sculptedKeys);
     await page.reload();
-    await expect.poll(async () => Object.keys((await project(page)).terrainHeights).length).toBeGreaterThan(0);
+    await expect.poll(async () => Object.keys((await project(page)).terrainHeights).length, { timeout: 20_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(2500); // past any DEM auto-apply
     expect(Math.abs((await terrainRelief(page)) - sculpted)).toBeLessThan(0.5);
   });
@@ -134,7 +136,7 @@ pure.describe("the ground brush (GlideLine's): one dab, soft at its edge (pure l
 
 test.describe("the Ground tool (GlideLine's)", () => {
   test("a stroke is saved once and leaves a soft ridge along it, not a spike; Restore puts the ground back", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(360_000); // an import and two strokes, drawn in software on CI
     await importSite(page);
     const before = await terrainRelief(page);
     const imported = { ...(await project(page)).terrainHeights };
@@ -151,7 +153,9 @@ test.describe("the Ground tool (GlideLine's)", () => {
     });
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
-    for (let i = 1; i <= 20; i++) { await page.mouse.move(a.x + ((b.x - a.x) * i) / 20, a.y + ((b.y - a.y) * i) / 20); await page.waitForTimeout(30); }
+    // (ten moves: the brush fills in between them, and each move waits for a frame, which takes
+    // most of a second drawn in software on CI)
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(a.x + ((b.x - a.x) * i) / 10, a.y + ((b.y - a.y) * i) / 10); await page.waitForTimeout(30); }
     expect(await page.evaluate(() => (window as any).__heightChanges)).toBe(0);
     await page.mouse.up();
     await expect.poll(() => page.evaluate(() => (window as any).__heightChanges)).toBe(1);
