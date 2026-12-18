@@ -94,9 +94,9 @@ export const TOPICS: Topic[] = [
   },
   {
     id: "terrain", section: "site", title: "Shaping the ground",
-    body: "Where the ground isn't right, shape it: raise or lower it with the terrain brush, or flatten a pad. Berms and slopes hide what's behind them from a camera, so it's worth getting the ground right near cameras.",
-    words: "terrain sculpt raise lower flatten slope berm elevation brush",
-    where: { open: '[title="Shape the terrain"]', find: '[data-testid="terrain-panel"], [title="Shape the terrain"]', say: "The terrain brush." }
+    body: "The Ground tool shapes the land: pick a brush (Raise, Lower, Flatten, Smooth or Restore), set its size and strength, and drag over the ground; hold still to keep going. Only the ground moves while you paint; the rest follows when you let go. Restore puts the ground back as it came in, wherever you changed it.\n\nBanks and slopes hide what's behind them from a camera, so it's worth getting the ground right near cameras. How the elevation shows (contours, shading) and bringing it in again are under Elevation data in the same panel.",
+    words: "terrain sculpt raise lower flatten smooth restore slope berm elevation brush ground tool",
+    where: { open: '[title="Shape the terrain"]', find: '[data-testid="terrain-panel"], [title="Shape the terrain"]', say: "The ground brushes." }
   },
   {
     id: "ground-paint", section: "site", title: "Painting the ground",

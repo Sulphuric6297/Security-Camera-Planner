@@ -33,6 +33,8 @@ export type ViewDoc = {
   /** Where the sun is for the chosen date and time at the site (degrees: azimuth clockwise from
    * north, altitude above the horizon); null: a pleasant default afternoon light. */
   sun: { azimuth: number; altitude: number } | null;
+  /** Each point changed by hand: its height as imported (the Restore brush puts it back). */
+  terrainOriginal?: Record<string, number>;
 };
 
 /** The active tool, as far as the map view cares. */
@@ -41,6 +43,8 @@ export type ViewTool = {
   terrain: boolean;
   terrainTool: TerrainTool;
   brushRadius: number;
+  /** The ground brush's strength, 1 to 10 (GlideLine's). */
+  brushStrength?: number;
   /** Camera being aimed by the next click (Aim at a spot). */
   aimingCameraId: string | null;
   vertexInsert: boolean;
@@ -84,6 +88,9 @@ export type ViewCallbacks = {
   onCommit: () => void;
   onInsertVertex: (id: string, p: P) => void;
   onTerrainBrush: (p: P, dt: number, lower: boolean, phase: "start" | "move" | "end") => void;
+  /** A ground brush stroke done (raise, lower, flatten, smooth, restore): the ground's heights and
+   * each changed point's height as imported, saved once. */
+  onTerrainStroke?: (heights: Record<string, number>, original: Record<string, number>) => void;
   onBackgroundDrag: (dx: number, dy: number, phase: "move" | "end") => void;
   onHover: (p: P | null) => void;
   onPose: (pose: "top" | "tilt") => void;
