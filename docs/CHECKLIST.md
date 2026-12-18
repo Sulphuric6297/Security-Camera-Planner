@@ -207,33 +207,36 @@ built and tested, or left out with its reason. See `docs/REDESIGN.md`, Round 6.
 
 ## G. The ground as GlideLine's, and the bugs (request 16)
 
-- [ ] Compare the ground with GlideLine's, side by side on screen and in code; write down every
-      difference — done (`docs/REDESIGN.md`, Round 7), in PR #4
-- [ ] Make the ground work as GlideLine's does (each difference fixed, or left out with its reason):
-  - [ ] Lit as GlideLine lights it (neutral tone curve at its exposure, its sun and sky fill): the
-        lawn was dark and grey — built, in PR #4
-  - [ ] Sky, haze and land to the horizon in the map's 3D view as it tilts (was a black void) — built, in PR #4
-  - [ ] The Ground tool's brush: dabs along the stroke (it raised by time per frame, so a slow
+- [x] Compare the ground with GlideLine's, side by side on screen and in code; write down every
+      difference — done (`docs/REDESIGN.md`, Round 7), in PR #4, live
+- [x] Make the ground work as GlideLine's does (each difference fixed, or left out with its reason):
+  - [x] Lit as GlideLine lights it (neutral tone curve at its exposure, its sun and sky fill): the
+        lawn was dark and grey — built, in PR #4, live
+  - [x] Sky, haze and land to the horizon in the map's 3D view as it tilts (was a black void) — built, in PR #4, live
+  - [x] The Ground tool's brush: dabs along the stroke (it raised by time per frame, so a slow
         screen built a 196 ft spike), only the ground redrawn while painting, saved once when you
         let go (a 20-step stroke took 157 s); Raise, Lower, Flatten, Smooth and Restore, size in
-        feet and strength 1 to 10 — built, in PR #4
-  - [ ] The Ground panel: the brushes first, the elevation data folded away — built, in PR #4
+        feet and strength 1 to 10 — built, in PR #4, live
+  - [x] The Ground panel: the brushes first, the elevation data folded away — built, in PR #4, live
   - [x] ~~GlideLine's painted "course ground"~~ left out: GlideLine paints a designed course; this app
         shows the real place, its photo and what's measured on it
   - [x] ~~Grass tufts in rough~~ left out: a home's yard is lawn (grass blades are in)
-- [ ] Hunt the bugs: use every step on screen, desktop and phone; list each bug found here, fix it
+- [x] Hunt the bugs: use every step on screen, desktop and phone; list each bug found here, fix it
       with a test that fails without the fix. Found and fixed, each with a test that fails without
-      the fix, in PR #4:
-  - [ ] Undo right after an import took out its buildings, trees and roads but left its photo and
+      the fix, in PR #4, live:
+  - [x] Undo right after an import took out its buildings, trees and roads but left its photo and
         ground: the import is now one undo step
-  - [ ] After a reload the map opened zoomed out with the site in a corner: it fits the plan now
-  - [ ] On a phone the property sat low, partly behind the sheet: fits center above the sheet
-  - [ ] The blind-spot overlay read olive brown over the lawn ("Red = not seen"): red stripes now
-  - [ ] Roofs came out nearly black: a dark gray roof on the photo was matched to Black; matched
+  - [x] After a reload the map opened zoomed out with the site in a corner: it fits the plan now
+  - [x] On a phone the property sat low, partly behind the sheet: fits center above the sheet
+  - [x] The blind-spot overlay read olive brown over the lawn ("Red = not seen"): red stripes now
+  - [x] Roofs came out nearly black: a dark gray roof on the photo was matched to Black; matched
         now by how each swatch renders
-  - [ ] The camera wall's buttons read "+ + Add to Report"
-  - [ ] (with the ground) a ground stroke took minutes and built a spike; Restore too gentle at
+  - [x] The camera wall's buttons read "+ + Add to Report"
+  - [x] (with the ground) a ground stroke took minutes and built a spike; Restore too gentle at
         full strength
+  - [x] (from CI after the merge) a reopened plan flew in over seconds on a slow computer: it
+        opens fitted at once; two reload tests waited a fixed time for the autosave and now wait
+        for the real save — in PR #5, live
 
 ## D. Confirm all of it (request 11)
 
