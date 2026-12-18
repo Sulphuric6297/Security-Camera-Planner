@@ -30,6 +30,9 @@ export type ProjectDoc = {
   projectName: string;
   items: CanvasItem[];
   terrainHeights: Record<string, number>;
+  /** Each point of the ground changed by hand: its height as imported (the Restore brush puts it
+   * back). Emptied when the ground is imported again. */
+  terrainOriginal: Record<string, number>;
   /** Painted ground (lib/groundPaint): a material per painted square foot, keyed "i,j". */
   groundPaint: Record<string, number>;
   canvasSize: { width: number; height: number };
@@ -62,6 +65,7 @@ export const createEmptyProject = (): ProjectDoc => ({
   projectName: "Security Camera Plan",
   items: [],
   terrainHeights: {},
+  terrainOriginal: {},
   groundPaint: {},
   canvasSize: DEFAULT_CANVAS,
   gridSize: 20,

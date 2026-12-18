@@ -88,7 +88,7 @@ export const NVRCard = ({ camera, renderFn, sceneKey, onMaximize, onExport, isMa
           title="Add this camera view to the report"
         >
           <Plus className="w-3 h-3" />
-          + Add to Report
+          Add to Report
         </button>
       </div>
     </div>

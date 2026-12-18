@@ -1,3 +1,5 @@
+import { test as pure, expect as pureExpect } from "@playwright/test";
+import { dab, dabAmount } from "../../src/lib/brush";
 import { test, expect, importSite, itemsOfType, planPoint, terrainRelief, project } from "./fixtures";
 
 test.describe("terrain & elevation", () => {
@@ -97,5 +99,89 @@ test.describe("terrain & elevation", () => {
     await page.mouse.up();
     await page.keyboard.up("Shift");
     expect((await itemsOfType(page, "tree")).length).toBeLessThan(trees.length - 3);
+  });
+});
+
+pure.describe("the ground brush (GlideLine's): one dab, soft at its edge (pure logic)", () => {
+  const W = 200, H = 200, g = 10;
+  pure("raise builds a soft mound: all of it at the middle, none at the edge; lower digs", () => {
+    const h: Record<string, number> = {};
+    dab(h, g, W, H, { x: 100, y: 100 }, 30, "raise", 1);
+    pureExpect(h["100,100"]).toBeCloseTo(1, 5);
+    pureExpect(h["120,100"]).toBeGreaterThan(0);
+    pureExpect(h["120,100"]).toBeLessThan(0.5);
+    pureExpect(h["130,100"]).toBeUndefined();
+    dab(h, g, W, H, { x: 100, y: 100 }, 30, "lower", 1);
+    pureExpect(h["100,100"]).toBeUndefined(); // (back to level: nothing kept)
+    pureExpect(dabAmount("raise", 5, 1)).toBeCloseTo(0.6, 5);
+    pureExpect(dabAmount("smooth", 5, 1)).toBeCloseTo(0.25, 5);
+    pureExpect(dabAmount("restore", 10, 1)).toBe(1);
+  });
+  pure("flatten levels toward the start's height; smooth evens a spike; restore puts the ground back as imported", () => {
+    const h: Record<string, number> = { "100,100": 10, "110,100": 4 };
+    const original: Record<string, number> = {};
+    dab(h, g, W, H, { x: 100, y: 100 }, 30, "flatten", 1, 4, original);
+    pureExpect(h["100,100"]).toBeCloseTo(4, 5);
+    pureExpect(original["100,100"]).toBe(10); // (its height before it was first changed)
+    const spike: Record<string, number> = { "100,100": 9 };
+    dab(spike, g, W, H, { x: 100, y: 100 }, 30, "smooth", 1);
+    pureExpect(spike["100,100"]).toBeCloseTo(1, 5);
+    for (let k = 0; k < 6; k++) dab(h, g, W, H, { x: 100, y: 100 }, 30, "restore", 1, 0, original);
+    pureExpect(h["100,100"]).toBe(10);
+    pureExpect(original["100,100"]).toBeUndefined();
+  });
+});
+
+test.describe("the Ground tool (GlideLine's)", () => {
+  test("a stroke is saved once and leaves a soft ridge along it, not a spike; Restore puts the ground back", async ({ page }) => {
+    test.setTimeout(240_000);
+    await importSite(page);
+    const before = await terrainRelief(page);
+    const imported = { ...(await project(page)).terrainHeights };
+    await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: "Terrain" }).click();
+    await expect(page.getByRole("group", { name: "Ground brush" }).getByRole("button", { name: "Raise" })).toHaveAttribute("aria-pressed", "true");
+    const a = await planPoint(page, 0.3, 0.3), b = await planPoint(page, 0.6, 0.35);
+    // (painting reshapes only the ground: the plan's own heights, and everything standing on them,
+    // change once, when the stroke ends, not on every move as before)
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__heightChanges = 0;
+      let last = w.__scpProject().terrainHeights;
+      w.__watch = window.setInterval(() => { const now = w.__scpProject().terrainHeights; if (now !== last) { w.__heightChanges++; last = now; } }, 20);
+    });
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 20; i++) { await page.mouse.move(a.x + ((b.x - a.x) * i) / 20, a.y + ((b.y - a.y) * i) / 20); await page.waitForTimeout(30); }
+    expect(await page.evaluate(() => (window as any).__heightChanges)).toBe(0);
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => (window as any).__heightChanges)).toBe(1);
+    // A ridge raised all along the stroke, not one tall tower at a single spot (the old brush,
+    // timed by frames, raised a 196 ft column here)
+    expect(await terrainRelief(page)).toBeLessThan(before + 60);
+    const hAt = async (p: { x: number; y: number }) => page.evaluate(q => { const v = (window as any).__scpView; const w = v.toPlan(q.x, q.y); return w ? v.h(w.x, w.y) : null; }, p);
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const was = async (p: { x: number; y: number }) => page.evaluate(([q, im]) => { const v = (window as any).__scpView; const w = v.toPlan(q.x, q.y); const g = (window as any).__scpProject().gridSize || 2; const k = `${Math.round(w.x / g) * g},${Math.round(w.y / g) * g}`; return im[k] ?? 0; }, [p, imported] as const);
+    const rise = [await hAt(a) - await was(a), await hAt(mid) - await was(mid), await hAt(b) - await was(b)];
+    expect(Math.min(...rise)).toBeGreaterThan(0.5);
+    // Restore: the same stroke again puts the ground back as it came in
+    const off = async () => {
+      const now = (await project(page)).terrainHeights as Record<string, number>;
+      const keys = new Set([...Object.keys(now), ...Object.keys(imported)]);
+      return Math.max(0, ...[...keys].map(k => Math.abs((now[k] ?? 0) - (imported[k] ?? 0))));
+    };
+    const raised = await off();
+    await page.getByRole("group", { name: "Ground brush" }).getByRole("button", { name: "Restore" }).click();
+    await page.getByLabel("Ground brush strength").fill("10");
+    // (a brush wider than the ridge, so all of it is under the brush's strong middle)
+    await page.getByLabel("Ground brush size").fill("70");
+    // (painted along the ridge, held a moment at each end, where the most was raised)
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.waitForTimeout(800);
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(a.x + ((b.x - a.x) * i) / 10, a.y + ((b.y - a.y) * i) / 10); await page.waitForTimeout(30); }
+    await page.waitForTimeout(800);
+    await page.mouse.up();
+    // (most of it back as imported in one pass; each pass takes more of what's left)
+    await expect.poll(off).toBeLessThan(raised * 0.2);
   });
 });

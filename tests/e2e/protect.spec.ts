@@ -1,4 +1,5 @@
-import { test, expect, drag, itemsOfType, placeWithKey, planPoint, screenOf } from "./fixtures";
+import { decode } from "fast-png";
+import { test, expect, drag, importSite, itemsOfType, placeWithKey, planPoint, screenOf } from "./fixtures";
 
 // The empty plan is 1000 x 700 ft. These helpers place things by fraction of the plan's box.
 const markSpot = async (page: any, fx: number, fy: number) => {
@@ -280,3 +281,25 @@ test.describe("what to protect and coverage", () => {
   });
 });
 
+
+test("the blind-spot overlay reads red over the lawn, as its legend says", async ({ page }) => {
+  await importSite(page);
+  await placeWithKey(page, "c", 0.5, 0.5);
+  await page.keyboard.press("Escape");
+  await page.locator('nav[aria-label="Steps"] button').nth(3).click();
+  await page.getByLabel("Show blind spots").check();
+  await expect(page.getByTestId("blind-spots")).toBeVisible();
+  await page.waitForTimeout(1500);
+  // A patch of lawn just behind the camera, where it doesn't see: its stripes clearly red (an even
+  // red wash over the green read as olive brown)
+  const cam = (await itemsOfType(page, "camera"))[0];
+  const at = await page.evaluate(c => (window as any).__scpView.toClient(c.x - 12, c.y - 25), cam);
+  const png = decode(await page.screenshot({ clip: { x: at.x - 10, y: at.y - 10, width: 20, height: 20 } }));
+  let best = 0;
+  const ch = png.channels;
+  for (let i = 0; i < png.width * png.height; i++) {
+    const r = png.data[i * ch], g = png.data[i * ch + 1], b = png.data[i * ch + 2];
+    best = Math.max(best, r / Math.max(1, Math.max(g, b)));
+  }
+  expect(best).toBeGreaterThan(1.8);
+});

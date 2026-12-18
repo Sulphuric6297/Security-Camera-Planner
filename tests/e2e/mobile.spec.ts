@@ -23,6 +23,15 @@ test.describe("on a phone", () => {
     expect((await ready.boundingBox())!.width).toBeGreaterThan(385);
     await page.getByTestId("site-ready-start").click();
     await expect(ready).toBeHidden();
+    // The house in the middle of the map left above the sheet and its tool bar (it sat low, the
+    // fit centered on the whole screen, sheet and all)
+    const house = (await page.evaluate(() => (window as any).__scpProject().items.find((i: any) => i.type === "building" && i.mine)));
+    await expect.poll(async () => {
+      const p = await page.evaluate(h => (window as any).__scpView.toClient(h.x, h.y), house);
+      const top = (await page.getByTestId("plan").boundingBox())!.y;
+      const bottom = (await page.getByRole("toolbar", { name: "Tools" }).boundingBox())!.y;
+      return p ? Math.abs(p.y - (top + bottom) / 2) / (bottom - top) : 1;
+    }, { timeout: 10_000 }).toBeLessThan(0.15);
   });
 
   test("a tool in use shows Undo and Done (no Esc on a phone); Done puts the tool away", async ({ page }) => {

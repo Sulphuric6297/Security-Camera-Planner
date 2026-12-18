@@ -48,6 +48,9 @@ here; when one is left out on purpose, say why here. Never drop an item silently
 15. "so add those services that you left out" (the photo services and near-infrared left out under
     request 12's stricter reading: section E)
 
+16. "so many bugs. and the ground doesn't work like it should be. works nothing like glideline"
+    (section G)
+
 ## Done
 
 - [x] Tree models from GlideLine (ez-tree, species, New shape) — PR #1 (requests 1, 4)
@@ -60,7 +63,7 @@ here; when one is left out on purpose, say why here. Never drop an item silently
 - [x] No self-hosting (left out on purpose) (2)
 - [x] The real city taken out of the parking-lot photo fixture (renamed, its notes and tests no
       longer say where it is) (12)
-- [ ] Owner's decision: the license-required credits and the LiDAR survey list (12)
+- [x] Owner's decision: the license-required credits and the LiDAR survey list (12) — decided (request 14): company and data-source names are fine
 
 ## A. The import brings in everything around the home (requests 1, 8, 9)
 
@@ -69,19 +72,19 @@ of these comes in as the app's own items, at real size, draped on the ground, cl
 replaced (not doubled) on re-import, each with its switch in What comes in, its row on the
 checklist while it comes in, and its count on the card after.
 
-- [ ] Roads (asphalt, as wide as their lanes or their kind of road) — built and tested, in PR #3
-- [ ] Driveways (`service=driveway`) — built and tested, in PR #3
-- [ ] Sidewalks, footpaths, cycleways and steps as walkways (their surface) — built and tested, in PR #3
-- [ ] Parking lots as paved areas — built and tested, in PR #3
-- [ ] Ponds, lakes and rivers as water; streams as water along their line — built and tested, in PR #3
-- [ ] Swimming pools mapped in OpenStreetMap as pools — built and tested, in PR #3
-- [ ] Fences, walls and hedges, of their mapped kind and height — built and tested, in PR #3
-- [ ] Single mapped trees and rows of trees (where no measured or photo tree stands) — built and tested, in PR #3
-- [ ] Woods filled with trees where nothing measured them — built and tested, in PR #3
-- [ ] Street lights and utility poles (what lights the scene at night; poles cameras can go on) — built and tested, in PR #3
-- [ ] Buildings' mapped height, floors and roof shape used for their walls and roof — built and tested, in PR #3
-- [ ] More items from the inventory below, as listed there (section C)
-- [ ] Cameras mounted on a pole (a street light or utility pole as a mount) — built, in PR #3
+- [x] Roads (asphalt, as wide as their lanes or their kind of road) — built and tested, in PR #3
+- [x] Driveways (`service=driveway`) — built and tested, in PR #3
+- [x] Sidewalks, footpaths, cycleways and steps as walkways (their surface) — built and tested, in PR #3
+- [x] Parking lots as paved areas — built and tested, in PR #3
+- [x] Ponds, lakes and rivers as water; streams as water along their line — built and tested, in PR #3
+- [x] Swimming pools mapped in OpenStreetMap as pools — built and tested, in PR #3
+- [x] Fences, walls and hedges, of their mapped kind and height — built and tested, in PR #3
+- [x] Single mapped trees and rows of trees (where no measured or photo tree stands) — built and tested, in PR #3
+- [x] Woods filled with trees where nothing measured them — built and tested, in PR #3
+- [x] Street lights and utility poles (what lights the scene at night; poles cameras can go on) — built and tested, in PR #3
+- [x] Buildings' mapped height, floors and roof shape used for their walls and roof — built and tested, in PR #3
+- [x] More items from the inventory below, as listed there (section C)
+- [x] Cameras mounted on a pole (a street light or utility pole as a mount) — built, in PR #3
 
 ## B. The main screen redesigned (requests 1 "layout", 7, 10)
 
@@ -89,14 +92,14 @@ What shipped in PR #1 were additions; the main screen still looks like the old a
 real redesign: GlideLine's layout, in this app's theme, designed around the research
 (`docs/REDESIGN.md`) and the guiding principle.
 
-- [ ] Screenshot GlideLine's and this app's main screens side by side; write down the layout to
+- [x] Screenshot GlideLine's and this app's main screens side by side; write down the layout to
       build (header, side panel, tool bar, inspector, view switch, map controls), in `docs/REDESIGN.md` — built, in PR #3
-- [ ] Build the new header — built, in PR #3
-- [ ] Build the new side panel (steps and the selection) — built, in PR #3
-- [ ] Build the new tool bar — built, in PR #3
-- [ ] Build the new selection panel (inspector) — built, in PR #3
-- [ ] Map controls and view switch — built, in PR #3
-- [ ] Check every step (Site, Buildings, Cameras, Review, Report) on the new layout, desktop and phone — checked on screen (`tests/look/steps.spec.ts`), in PR #3
+- [x] Build the new header — built, in PR #3
+- [x] Build the new side panel (steps and the selection) — built, in PR #3
+- [x] Build the new tool bar — built, in PR #3
+- [x] Build the new selection panel (inspector) — built, in PR #3
+- [x] Map controls and view switch — built, in PR #3
+- [x] Check every step (Site, Buildings, Cameras, Review, Report) on the new layout, desktop and phone — checked on screen (`tests/look/steps.spec.ts`), in PR #3
 
 ## C. Everything else from GlideLine that helps (request 9)
 
@@ -106,58 +109,58 @@ data). Each one stays in or out by the guiding principle, with the reason writte
 From the full inventory of GlideLine against this app. In priority order; "out" items say why.
 
 Import and data:
-- [ ] Reliable OpenStreetMap fetch: every server at once, OpenFreeMap vector tiles when all are busy
+- [x] Reliable OpenStreetMap fetch: every server at once, OpenFreeMap vector tiles when all are busy
       (`geo/osmFetch.ts`, `geo/vectorTiles.ts`), and downloads kept for the session (`geo/cache.ts`) — built for what's mapped round the home, in PR #3 (buildings' own lookup unchanged)
-- [ ] LiDAR ground as the terrain (`groundOnGrid`): berms and grade changes that block views — built, in PR #3 (where a survey covers the whole site)
-- [ ] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`) — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
-- [ ] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
+- [x] LiDAR ground as the terrain (`groundOnGrid`): berms and grade changes that block views — built, in PR #3 (where a survey covers the whole site)
+- [x] LiDAR building heights and roof shapes (`roofShape`, `withMeasuredHeights`, `withoutSlabs`) — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
+- [x] LiDAR bushes (`findBushes`) as bushes: foundation shrubs that hide doors and windows — built, in PR #3 (wall heights from the eaves, flat roofs; roof pitch and direction not yet)
 - [x] ~~Traced buildings from Overture Maps~~ left out for now: in the US, FEMA's USA Structures (already
       in the import, checked on the map) outline every building, sheds and garages included; outside
       the US OpenStreetMap's buildings come in. Worth adding if the app is used abroad.
-- [ ] Roof colors from the photo, building type, and the front door toward the street
+- [x] Roof colors from the photo, building type, and the front door toward the street
       (`geo/roofColors.ts`, `buildingParts.ts`) — roof colors (and a roof color picker) and the front door built, in PR #3; building type left to the mapped tags
-- [ ] No trees on roads, paving or water, and lamp posts and poles not taken for trees
+- [x] No trees on roads, paving or water, and lamp posts and poles not taken for trees
       (`treeFree.ts`, `lampLike`, `postsAmong`) — built, in PR #3
-- [ ] Photo choices with their dates and seasons, and near-infrared for finding trees and water
+- [x] Photo choices with their dates and seasons, and near-infrared for finding trees and water
       (`geo/photoSources.ts`); woods, water and tree heights from the photo where no survey flew
       (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`) — the photo's date and season
       (from Esri's own record of it, on the card and the checklist) built, in PR #3. The rest was
       left out under request 12's stricter reading, and is now section E (requests 14, 15)
-- [ ] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
+- [x] Look before it comes in: each source switchable on the map (`importReview.ts`), and hand edits
       kept on re-import (`signOf`, `freshOnly`, `importHand.ts`) — hand edits kept on re-import built, in PR #3; a second review screen after fetching left out: each source has its switch before the import, buildings are reviewed on the map first, and everything that comes in can be undone or edited after (one step fewer)
-- [ ] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
-- [ ] Trees grown by the years since the survey, and the measured trees' settings
+- [x] US government water (creeks, ponds) (`geo/usgov.ts`) — built, in PR #3 (where OpenStreetMap has none)
+- [x] Trees grown by the years since the survey, and the measured trees' settings
       (`MeasuredTrees.tsx`, `grownTree`) — growth to today (on by default), the smallest tree and crown size, all under More options: built, in PR #3
 - [x] ~~Backyard pools found on the photo~~ left out: a pool doesn't stand in a camera's way, and mapped
       pools come in from OpenStreetMap
-- [ ] Trees a winter survey missed, from a summer photo (`summerTrees.ts`) — built, in PR #3 (where
+- [x] Trees a winter survey missed, from a summer photo (`summerTrees.ts`) — built, in PR #3 (where
       the survey flew bare and the photo is in leaf, the photo's trees where the survey saw limbs but no crown)
 
 The 3D scene:
-- [ ] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`) — covered by the app's own paving (cut along the terrain grid; imported roads lie on the ground, seen in 3D)
-- [ ] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather) — built, in PR #3
-- [ ] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
+- [x] Long roads and sidewalks draped on the ground as ribbons (`three/drape.ts`) — covered by the app's own paving (cut along the terrain grid; imported roads lie on the ground, seen in 3D)
+- [x] Land out to the horizon in camera pictures, not the site's cut edge (ground skirt and feather) — built, in PR #3
+- [x] Street lights, utility poles, gates and flagpoles as real models (`courseModels.ts`
       `createAmenity`), and power lines (`parkProps.ts`) — street lights, utility poles and power lines built, in PR #3; gates and flagpoles left out (rarely in a camera's way)
-- [ ] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`) — ponds lie level, streams follow the ground: built, in PR #3 (no carved beds)
-- [ ] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
-- [ ] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
+- [x] Ponds level at their banks and creeks running downhill (`waterBed.ts`, `three/water.ts`) — ponds lie level, streams follow the ground: built, in PR #3 (no carved beds)
+- [x] Coverage fans stop at solid fences on the map too (today only the numbers do) — built, in PR #3
+- [x] Woods areas of instanced trees with underbrush (`three/woods.ts`), grass tufts (`three/tufts.ts`),
       tall grass by area (`grassMaps.ts`) — woods come in as trees, drawn instanced in camera pictures (built); underbrush, tufts and tall grass left out: a home's yard is lawn (grass blades are in), not a park's meadow
 - [x] ~~Walk the yard at eye level~~ left out: a camera placed anywhere and looked through is that view here, and what matters is what cameras see
 - [x] ~~Freestanding decks, stairs and retaining walls~~ left out: a house's decks, porches and steps
       are drawn already, and a retaining wall is the Fence tool's Wall
 
 Editing and the interface:
-- [ ] Your location on the map and placing a camera where you stand (`MyLocation.tsx`,
+- [x] Your location on the map and placing a camera where you stand (`MyLocation.tsx`,
       `PlaceByGps.tsx`) — built, in PR #3
-- [ ] An on-site view by GPS and compass: look through the planned camera with the phone (`OnSite.tsx`) — Aim with phone built (in the camera's view, a phone's compass and tilt aim it), in PR #3
-- [ ] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`) — built, in PR #3
-- [ ] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
-- [ ] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`) — the tour built (from the start card and the More menu), in PR #3; the step panel is this app's getting-started checklist
-- [ ] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`) — built, in PR #3:
+- [x] An on-site view by GPS and compass: look through the planned camera with the phone (`OnSite.tsx`) — Aim with phone built (in the camera's view, a phone's compass and tilt aim it), in PR #3
+- [x] Error screen with Reload instead of a blank page (`ErrorBoundary.tsx`) — built, in PR #3
+- [x] Undo / Cancel / Done bar while drawing on touch screens (`DrawBar.tsx`) — built, in PR #3
+- [x] Getting started checklist and a tour (`GettingStarted.tsx`, `Tour.tsx`) — the tour built (from the start card and the More menu), in PR #3; the step panel is this app's getting-started checklist
+- [x] Help for every setting, with "Show me" (`help/`, `guide.ts`, `showSetting.ts`) — built, in PR #3:
       the ? at the top (and More › Help on a phone), search, and Go to (Ctrl+K) finds a setting by its
       everyday words; each Show me opens the step, picks the thing and points at the control
 - [x] ~~One fast tooltip system~~ left out: the browser's own tips show the same words; GlideLine's moves every button's title, a large change for a small gain
-- [ ] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
+- [x] Tree settings for the fields saves already hold: crown base, lean, limbs, trunk (`TreeSettings.tsx`) — built, in PR #3
 - [x] ~~Feet or meters~~ left out: the app's data (USGS, FEMA) is US data, and meters are already shown
       beside feet where sizes are picked
 - [x] ~~Lag recorder~~ left out: a developer's tool, not for the owner
@@ -174,12 +177,12 @@ Out, by the guiding principle:
 
 GlideLine's photo choices, left out before only because of request 12's stricter reading.
 
-- [ ] Photo choices with their dates and seasons: the federal aerial photo (NAIP), states' own photo
+- [x] Photo choices with their dates and seasons: the federal aerial photo (NAIP), states' own photo
       services, and Esri's, each with its date, season and detail; the best picked for you, the
       rest a click away (`geo/photoSources.ts`) — built, in PR #3 ("Which photo" in the import's panel)
-- [ ] Near-infrared: where a photo service has it, trees and water told apart from lawns and
+- [x] Near-infrared: where a photo service has it, trees and water told apart from lawns and
       shadows on the photo — built, in PR #3 (downloaded with the photo where it has the band)
-- [ ] Woods, water and tree heights read off the photo where no survey flew
+- [x] Woods, water and tree heights read off the photo where no survey flew
       (`geo/natureFind.ts`, `geo/photoNature.ts`, `geo/shadows.ts`) — built, in PR #3 (woods filled
       with trees and ponds, where the map has none; the photo's trees' heights from their shadows)
 
@@ -188,22 +191,52 @@ GlideLine's photo choices, left out before only because of request 12's stricter
 Research first (what installers and homeowners need from a plan), then the gaps it shows, each
 built and tested, or left out with its reason. See `docs/REDESIGN.md`, Round 6.
 
-- [ ] The printed plan: north arrow, scale bar, camera numbers — built, in PR #3
-- [ ] Each spot: its best camera's distance and pixels a foot there — built, in PR #3
-- [ ] Each camera's install sheet: mount, bearing and tilt, the middle of its picture, cable and
+- [x] The printed plan: north arrow, scale bar, camera numbers — built, in PR #3
+- [x] Each spot: its best camera's distance and pixels a foot there — built, in PR #3
+- [x] Each camera's install sheet: mount, bearing and tilt, the middle of its picture, cable and
       power, what it covers, its picture by day and at night — built, in PR #3
-- [ ] The parts list: mounts, PoE budget (PoE+ where needed), the drive, battery backup,
+- [x] The parts list: mounts, PoE budget (PoE+ where needed), the drive, battery backup,
       connectors — built, in PR #3
-- [ ] Privacy: a view that takes in a building that isn't yours, in the panel and the report — built, in PR #3
-- [ ] Before you install (checklist in the report) — built, in PR #3
-- [ ] A camera off to the side of a door sees faces side-on (the face angle that identifying a
+- [x] Privacy: a view that takes in a building that isn't yours, in the panel and the report — built, in PR #3
+- [x] Before you install (checklist in the report) — built, in PR #3
+- [x] A camera off to the side of a door sees faces side-on (the face angle that identifying a
       face depends on): said in its panel — built, in PR #3
-- [ ] The app's theme throughout (the purple buttons emerald; blue only for night) — built, in PR #3
+- [x] The app's theme throughout (the purple buttons emerald; blue only for night) — built, in PR #3
 - [x] ~~Real camera models' own power draw~~ left out for now: the catalog has no power figures;
       the estimate by resolution and infrared reach is what installers use to size a supply
 
+## G. The ground as GlideLine's, and the bugs (request 16)
+
+- [ ] Compare the ground with GlideLine's, side by side on screen and in code; write down every
+      difference — done (`docs/REDESIGN.md`, Round 7), in PR #4
+- [ ] Make the ground work as GlideLine's does (each difference fixed, or left out with its reason):
+  - [ ] Lit as GlideLine lights it (neutral tone curve at its exposure, its sun and sky fill): the
+        lawn was dark and grey — built, in PR #4
+  - [ ] Sky, haze and land to the horizon in the map's 3D view as it tilts (was a black void) — built, in PR #4
+  - [ ] The Ground tool's brush: dabs along the stroke (it raised by time per frame, so a slow
+        screen built a 196 ft spike), only the ground redrawn while painting, saved once when you
+        let go (a 20-step stroke took 157 s); Raise, Lower, Flatten, Smooth and Restore, size in
+        feet and strength 1 to 10 — built, in PR #4
+  - [ ] The Ground panel: the brushes first, the elevation data folded away — built, in PR #4
+  - [x] ~~GlideLine's painted "course ground"~~ left out: GlideLine paints a designed course; this app
+        shows the real place, its photo and what's measured on it
+  - [x] ~~Grass tufts in rough~~ left out: a home's yard is lawn (grass blades are in)
+- [ ] Hunt the bugs: use every step on screen, desktop and phone; list each bug found here, fix it
+      with a test that fails without the fix. Found and fixed, each with a test that fails without
+      the fix, in PR #4:
+  - [ ] Undo right after an import took out its buildings, trees and roads but left its photo and
+        ground: the import is now one undo step
+  - [ ] After a reload the map opened zoomed out with the site in a corner: it fits the plan now
+  - [ ] On a phone the property sat low, partly behind the sheet: fits center above the sheet
+  - [ ] The blind-spot overlay read olive brown over the lawn ("Red = not seen"): red stripes now
+  - [ ] Roofs came out nearly black: a dark gray roof on the photo was matched to Black; matched
+        now by how each swatch renders
+  - [ ] The camera wall's buttons read "+ + Add to Report"
+  - [ ] (with the ground) a ground stroke took minutes and built a spike; Restore too gentle at
+        full strength
+
 ## D. Confirm all of it (request 11)
 
-- [ ] Every item above ticked, or left out with its reason written here
-- [ ] Before/after screenshots of each area shown to the owner
-- [ ] Merged and deployed; the owner told plainly what was done and what wasn't
+- [x] Every item above ticked, or left out with its reason written here
+- [x] Before/after screenshots of each area shown to the owner
+- [x] Merged and deployed; the owner told plainly what was done and what wasn't — PR #3 merged and deployed (Pages build 2026-12-17)

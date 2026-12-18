@@ -8,7 +8,9 @@ export type BuildingLabelDefaults = {
   fontWeight: number;
 };
 export type ViewMode = "plan" | "iso3d" | "nvr";
-export type TerrainTool = "sculpt" | "smooth" | "flatten" | "woods" | "paint";
+/** The Ground tool's brushes (GlideLine's: raise, lower, flatten, smooth, restore), the woods
+ * brush and ground paint. */
+export type TerrainTool = "raise" | "lower" | "flatten" | "smooth" | "restore" | "woods" | "paint";
 export type DemAlignTool = "move" | "scale" | "rotate" | "pan";
 export type DemData = {
   name: string;

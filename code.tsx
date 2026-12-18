@@ -1,5 +1,8 @@
 import { summerFills, missedBySurvey } from "./src/lib/summerTrees";
 import { natureFromPhoto } from "./src/lib/geo/photoNature";
+import { GROUND_BRUSHES } from "./src/lib/brush";
+/** The Ground tool's own brushes (not the woods brush or ground paint). */
+const isGroundBrush = (t: string) => t !== "woods" && t !== "paint";
 import { photoDateText, seasonText, type PhotoDate } from "./src/lib/geo/photoDate";
 import { photoChoices, type PhotoChoice, type PhotoSourceId } from "./src/lib/geo/photoSources";
 import { createPortal } from "react-dom";
@@ -75,7 +78,7 @@ import { estimateStorage } from "./src/lib/recording";
 import { blindSpotCells, cameraToTurn, evaluateTargets, type CoverageCamera, type Obstacle } from "./src/lib/coverage";
 import { boundsOfPoints, type Bounds } from "./src/lib/view";
 import { traceRoof } from "./src/lib/roofTrace";
-import { CAMERA_WALL_SNAP_FT, COLORS, DEFAULT_BUILDING, DEFAULT_BUILDING_LABEL, DEFAULT_CAMERA_HEIGHT_FT, DEFAULT_IR_RANGE_FT, DEFAULT_CAMERA_PITCH, WALL_CAMERA_PITCH, DEFAULT_CANVAS, FONT_FAMILIES, FONT_WEIGHTS, NVR_COLS, NVR_DEFAULT_H, NVR_DEFAULT_W, NVR_HEADER_FOOTER, NVR_MARGIN, NVR_MIN_ROW_HEIGHT, TERRAIN_BRUSH_MAX, TERRAIN_BRUSH_MIN, TERRAIN_FALLOFF_MAX, TERRAIN_FALLOFF_MIN, clamp, generateId, mountHeightForBuilding } from "./src/constants";
+import { CAMERA_WALL_SNAP_FT, COLORS, DEFAULT_BUILDING, DEFAULT_BUILDING_LABEL, DEFAULT_CAMERA_HEIGHT_FT, DEFAULT_IR_RANGE_FT, DEFAULT_CAMERA_PITCH, WALL_CAMERA_PITCH, DEFAULT_CANVAS, FONT_FAMILIES, FONT_WEIGHTS, NVR_COLS, NVR_DEFAULT_H, NVR_DEFAULT_W, NVR_HEADER_FOOTER, NVR_MARGIN, NVR_MIN_ROW_HEIGHT, TERRAIN_BRUSH_MAX, TERRAIN_BRUSH_MIN, clamp, generateId, mountHeightForBuilding } from "./src/constants";
 import { DEFAULT_RESOLUTION_WIDTH, LENS_PRESETS, RESOLUTION_PRESETS, DORI_LEVELS, doriLevelAt, getCameraAspectValue, getCameraHFov, getCameraResolution, getDoriDistances, getGroundCoverage, hFovForDensity, suggestPitchForDistance, vFovFromH } from "./src/lib/camera";
 import { BuildingCandidate, OsmBuilding, findBuildingCandidates } from "./src/lib/geo/buildings";
 import { shiftGeoPoints } from "./src/lib/geo/align";
@@ -137,9 +140,14 @@ export default function SecurityPlanner() {
 
   // Terrain State (Moved up for scope access)
   const [terrainHeights, setTerrainHeights] = useProjectField("terrainHeights");
+  // Each point of the ground changed by hand: its height as imported (the Restore brush)
+  const [terrainOriginal, setTerrainOriginal] = useProjectField("terrainOriginal");
   const [groundPaint, setGroundPaint] = useProjectField("groundPaint");
   const [isTerrainMode, setIsTerrainMode] = useState(false);
-  const [terrainTool, setTerrainTool] = useState<TerrainTool>("sculpt");
+  const [terrainTool, setTerrainTool] = useState<TerrainTool>("raise");
+  // The ground brush's size (ft) and strength (1 to 10): GlideLine's
+  const [groundBrushFt, setGroundBrushFt] = useState(25);
+  const [groundStrength, setGroundStrength] = useState(5);
   // Woods brush: which trees it plants.
   const [woodsMix, setWoodsMix] = useState<"mixed" | "broadleaf" | "conifer">("mixed");
   const woodsMixRef = useRef(woodsMix);
@@ -147,8 +155,6 @@ export default function SecurityPlanner() {
   const [terrainBrushSize, setTerrainBrushSize] = useState(4); // in tiles
   const [terrainBrushStrength, setTerrainBrushStrength] = useState(40); // height units per second
   const [terrainBrushFalloff, setTerrainBrushFalloff] = useState(2);
-  const [terrainFlattenTarget, setTerrainFlattenTarget] = useState(0);
-  const [terrainFlattenSample, setTerrainFlattenSample] = useState(true);
   const [demData, setDemData] = useProjectField("demData");
   const [demScale, setDemScale] = useProjectField("demScale");
   const [demOffset, setDemOffset] = useProjectField("demOffset");
@@ -278,6 +284,10 @@ export default function SecurityPlanner() {
     return () => window.removeEventListener("resize", on);
   }, []);
   const sheetPx = sheet === "peek" ? 132 : sheet === "half" ? Math.round(winH * 0.46) : winH - 56 - 8;
+  // (a fit on a phone centers what it fits above the sheet and its tool bar)
+  useEffect(() => { viewRef.current?.setFitInset(narrow ? sheetPx + 64 : 0); }, [narrow, sheetPx]);
+  // The import's own fit (the house and round it), for when its card goes
+  const importFitRef = useRef<{ bounds: Bounds; minSpan: number } | null>(null);
   // What the placing tools create (chosen in the tool panel before clicking).
   // Which kind of open part (porch, carport, patio) the add-open-part tool adds
   const [openPartKind, setOpenPartKind] = useState<OpenPartKind>("porch");
@@ -387,6 +397,9 @@ export default function SecurityPlanner() {
   const demAlignModeRef = projectRef("demAlignMode");
   const demAlignToolRef = projectRef("demAlignTool");
   const isApplyingHistoryRef = useRef(false);
+  // Held while an import runs: it saves one undo step when it's done, not one for each part as it
+  // comes in (an Undo straight after left a site with its photo but none of its buildings)
+  const historyHoldRef = useRef(false);
   const historySettingsTimerRef = useRef<number | null>(null);
   const itemsHistoryTimerRef = useRef<number | null>(null);
 
@@ -413,7 +426,7 @@ export default function SecurityPlanner() {
   const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
 
   const saveHistory = (itemsOverride?: CanvasItem[], terrainHeightsOverride?: Record<string, number>) => {
-    if (isApplyingHistoryRef.current) return;
+    if (isApplyingHistoryRef.current || historyHoldRef.current) return;
     const state: HistoryState = {
       items: structuredClone(itemsOverride || currentItemsRef.current),
       terrainHeights: terrainHeightsOverride || terrainHeightsRef.current,
@@ -472,6 +485,7 @@ export default function SecurityPlanner() {
     if (!state || typeof state !== "object") return;
     if (Array.isArray(state.items)) setItems(state.items);
     if (state.terrainHeights && typeof state.terrainHeights === "object") setTerrainHeights(state.terrainHeights);
+    if (state.terrainOriginal && typeof state.terrainOriginal === "object") setTerrainOriginal(state.terrainOriginal);
     setGroundPaint(state.groundPaint && typeof state.groundPaint === "object" ? state.groundPaint : {});
     if (state.buildingLabelDefaults) {
       setBuildingLabelDefaults({ ...DEFAULT_BUILDING_LABEL, ...state.buildingLabelDefaults });
@@ -747,81 +761,6 @@ export default function SecurityPlanner() {
 
   const getVertexKey = (x: number, z: number) => `${x},${z}`;
 
-  const getVertexHeight = (x: number, z: number, map = terrainHeights) =>
-    map[getVertexKey(x, z)] ?? 0;
-
-  const getBrushRadius = (grid = gridSize) =>
-    Math.max(grid, clamp(terrainBrushSizeRef.current, TERRAIN_BRUSH_MIN, TERRAIN_BRUSH_MAX) * grid);
-
-  const getBrushWeight = (distance: number, radius: number, falloff: number) => {
-    if (distance >= radius) return 0;
-    const t = 1 - distance / radius;
-    return Math.pow(t, clamp(falloff, TERRAIN_FALLOFF_MIN, TERRAIN_FALLOFF_MAX));
-  };
-
-  const applyBrushStroke = (
-    centerX: number,
-    centerZ: number,
-    tool: TerrainTool,
-    direction: 1 | -1,
-    dt: number
-  ) => {
-    const grid = gridSizeRef.current || gridSize;
-    const radius = getBrushRadius(grid);
-    const strength = clamp(terrainBrushStrengthRef.current, 1, 100);
-    const falloff = terrainBrushFalloffRef.current;
-    const source = terrainHeightsRef.current;
-    const next = { ...source };
-
-    const minX = Math.max(0, Math.floor((centerX - radius) / grid) * grid);
-    const maxX = Math.min(canvasSize.width, Math.ceil((centerX + radius) / grid) * grid);
-    const minZ = Math.max(0, Math.floor((centerZ - radius) / grid) * grid);
-    const maxZ = Math.min(canvasSize.height, Math.ceil((centerZ + radius) / grid) * grid);
-
-    const blend = clamp((strength / 100) * dt * 5, 0, 1);
-    const sculptDelta = strength * dt * direction;
-    const flattenTarget = terrainFlattenTargetRef.current;
-
-    for (let x = minX; x <= maxX; x += grid) {
-      for (let z = minZ; z <= maxZ; z += grid) {
-        const dist = Math.hypot(x - centerX, z - centerZ);
-        const weight = getBrushWeight(dist, radius, falloff);
-        if (weight <= 0) continue;
-
-        const key = getVertexKey(x, z);
-        const baseH = source[key] ?? 0;
-        let value = baseH;
-
-        if (tool === "sculpt") {
-          value = baseH + sculptDelta * weight;
-        } else if (tool === "smooth") {
-          let sum = 0;
-          let count = 0;
-          for (let dx = -grid; dx <= grid; dx += grid) {
-            for (let dz = -grid; dz <= grid; dz += grid) {
-              sum += getVertexHeight(x + dx, z + dz, source);
-              count++;
-            }
-          }
-          const avg = count > 0 ? sum / count : baseH;
-          value = baseH + (avg - baseH) * blend * weight;
-        } else if (tool === "flatten") {
-          value = baseH + (flattenTarget - baseH) * blend * weight;
-        }
-
-        if (Math.abs(value) < 0.001) {
-          delete next[key];
-        } else {
-          next[key] = value;
-        }
-      }
-    }
-
-    setTerrainHeights(next);
-    terrainHeightsRef.current = next;
-    if (demAutoApply) setDemAutoApply(false);
-  };
-
   const applyDemToTerrain = (
     data = demDataRef.current,
     options?: {
@@ -967,6 +906,7 @@ export default function SecurityPlanner() {
     bgSettingsRef.current = nextBg;
     setItems(nextItems);
     setTerrainHeights({});
+    setTerrainOriginal({});
     requestFit(null);
   };
 
@@ -1203,6 +1143,7 @@ export default function SecurityPlanner() {
       }
     }
     setSiteLocation(location);
+    historyHoldRef.current = true;
     // A row for each part on the import's checklist, ticked as each comes in
     const rows: ImportRow[] = [
       { id: "photo", label: imagery === "keep" ? "Your own map" : imagery === "streets" ? "Street map" : "Photo", state: imagery === "keep" ? "done" : "waiting" },
@@ -1451,7 +1392,7 @@ export default function SecurityPlanner() {
           const mid = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
           const nearby = newBuildings.filter(b => Math.hypot(b.x - mid.x, b.y - mid.y) < 150 * unitsPerFoot);
           const near = boundsOfPoints(nearby.flatMap(b => (b.points ?? []).map(p => ({ x: b.x + p.x, y: b.y + p.y }))));
-          if (near) requestFit(near, { margin: 1.4, minSpan: 220 * unitsPerFoot });
+          if (near) { importFitRef.current = { bounds: near, minSpan: 220 * unitsPerFoot }; requestFit(near, { margin: 1.4, minSpan: 220 * unitsPerFoot }); }
           buildingText = newBuildings.length > 0
             ? ` Added ${newBuildings.length} building${newBuildings.length === 1 ? "" : "s"}.`
             : " No buildings were added. Draw them over the satellite image with the Building tool.";
@@ -1507,6 +1448,7 @@ export default function SecurityPlanner() {
           suppressDemAutoApply();
           setDemAutoApply(false);
           setTerrainHeights(heights);
+          setTerrainOriginal({});
           terrainHeightsRef.current = heights;
           lidarGround = true;
           row("ground", { source: `${lidar.source}, about a yard apart`, value: g.max - g.min < 1 ? "Nearly flat" : `${Math.round(g.max - g.min)} ft rise` });
@@ -1674,8 +1616,10 @@ export default function SecurityPlanner() {
         size: `${Math.round(realWidthFt).toLocaleString()} × ${Math.round(realHeightFt).toLocaleString()} ft · ${(realWidthFt * realHeightFt / 43560).toFixed(1)} acres`,
         said: summary
       });
-      window.setTimeout(() => saveHistory(undefined, terrainHeightsRef.current), 400);
+      // (one undo step for the whole import, once what it set has settled)
+      window.setTimeout(() => { historyHoldRef.current = false; saveHistory(undefined, terrainHeightsRef.current); }, 600);
     } catch (err) {
+      window.setTimeout(() => { historyHoldRef.current = false; saveHistory(); }, 600);
       giveDem(null);
       giveOutlines([]);
       console.error("Failed to import site", err);
@@ -1697,6 +1641,7 @@ export default function SecurityPlanner() {
         }
       }
       setTerrainHeights(resampled);
+    setTerrainOriginal({});
       terrainHeightsRef.current = resampled;
     }
     setGridSize(next);
@@ -1704,6 +1649,7 @@ export default function SecurityPlanner() {
 
   const clearTerrain = () => {
     setTerrainHeights({});
+    setTerrainOriginal({});
     terrainHeightsRef.current = {};
     setDemData(null);
     setDemPreview(null);
@@ -1742,8 +1688,6 @@ export default function SecurityPlanner() {
   const terrainBrushSizeRef = useRef(terrainBrushSize);
   const terrainBrushStrengthRef = useRef(terrainBrushStrength);
   const terrainBrushFalloffRef = useRef(terrainBrushFalloff);
-  const terrainFlattenTargetRef = useRef(terrainFlattenTarget);
-  const terrainFlattenSampleRef = useRef(terrainFlattenSample);
   const demDataRef = projectRef("demData");
   const demPreviewRef = useRef(demPreview);
   useEffect(() => { terrainToolRef.current = terrainTool; }, [terrainTool]);
@@ -1758,8 +1702,6 @@ export default function SecurityPlanner() {
   useEffect(() => { terrainBrushSizeRef.current = terrainBrushSize; }, [terrainBrushSize]);
   useEffect(() => { terrainBrushStrengthRef.current = terrainBrushStrength; }, [terrainBrushStrength]);
   useEffect(() => { terrainBrushFalloffRef.current = terrainBrushFalloff; }, [terrainBrushFalloff]);
-  useEffect(() => { terrainFlattenTargetRef.current = terrainFlattenTarget; }, [terrainFlattenTarget]);
-  useEffect(() => { terrainFlattenSampleRef.current = terrainFlattenSample; }, [terrainFlattenSample]);
   useEffect(() => { demPreviewRef.current = demPreview; }, [demPreview]);
   const terrainHoverRef = useRef<{ pointX: number; pointZ: number } | null>(null);
 
@@ -1930,7 +1872,7 @@ export default function SecurityPlanner() {
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, planId, backgroundImg, bgSettings, canvasSize, exportList, projectName, frustumSettings, sceneBackgroundImg, backgroundMode, nvrLayout, terrainHeights, groundPaint, gridSize, showGrid, snapToGrid, siteLocation, siteBounds, planGeoRef, elevationOverlay, buildingLabelDefaults, demData, demScale, demOffset, demTransform]);
+  }, [items, planId, backgroundImg, bgSettings, canvasSize, exportList, projectName, frustumSettings, sceneBackgroundImg, backgroundMode, nvrLayout, terrainHeights, terrainOriginal, groundPaint, gridSize, showGrid, snapToGrid, siteLocation, siteBounds, planGeoRef, elevationOverlay, buildingLabelDefaults, demData, demScale, demOffset, demTransform]);
 
   // Ref for camera preview canvas
   const cameraPreviewRef = useRef<HTMLCanvasElement>(null);
@@ -2333,12 +2275,10 @@ export default function SecurityPlanner() {
     setShowExportPanel(false);
     setClipboard(null);
     setIsTerrainMode(false);
-    setTerrainTool("sculpt");
+    setTerrainTool("raise");
     setTerrainBrushSize(4);
     setTerrainBrushStrength(40);
     setTerrainBrushFalloff(2);
-    setTerrainFlattenTarget(0);
-    setTerrainFlattenSample(true);
     setDemData(null);
     setDemPreview(null);
     setDemScale(1);
@@ -2352,6 +2292,7 @@ export default function SecurityPlanner() {
     setDemTransformDrag(null);
     setMapMoveMode(false);
     setTerrainHeights({});
+    setTerrainOriginal({});
     setSiteLocation(null);
     setSiteDetails(null);
     setSiteBounds(null);
@@ -2984,6 +2925,7 @@ export default function SecurityPlanner() {
     setSelectedId(null);
     setMode("select");
     setTerrainHeights(projectData.terrainHeights && typeof projectData.terrainHeights === "object" ? projectData.terrainHeights : {});
+    setTerrainOriginal(projectData.terrainOriginal && typeof projectData.terrainOriginal === "object" ? projectData.terrainOriginal : {});
     setGroundPaint(projectData.groundPaint && typeof projectData.groundPaint === "object" ? projectData.groundPaint : {});
     setBackgroundImg(projectData.backgroundImg || null);
     setDemData(null);
@@ -3020,6 +2962,9 @@ export default function SecurityPlanner() {
       if (typeof settings.demAlignMode === "boolean") setDemAlignMode(settings.demAlignMode);
       if (settings.demAlignTool) setDemAlignTool(settings.demAlignTool);
     }
+    // The whole plan in view (it opened zoomed out with the site in a corner, the view fitted to the
+    // empty plan before this one came in)
+    requestFit(null);
   };
 
   const buildProjectData = (includeTerrain = true, hasTerrain = false) => ({
@@ -3032,6 +2977,7 @@ export default function SecurityPlanner() {
         ? { terrainExternal: true, terrainCount: Object.keys(terrainHeights).length }
         : {}),
     ...(Object.keys(groundPaint).length ? { groundPaint } : {}),
+    ...(Object.keys(terrainOriginal).length ? { terrainOriginal } : {}),
     backgroundImg,
     bgSettings,
     canvasSize,
@@ -4189,6 +4135,7 @@ export default function SecurityPlanner() {
     showGrid,
     snapToGrid,
     heights: terrainHeights,
+    terrainOriginal,
     terrain: terrainStats,
     background: { url: backgroundImg, rect: { x: bgSettings.x, y: bgSettings.y, width: bgSettings.width, height: bgSettings.height }, opacity: bgSettings.opacity },
     overlay: hasTerrain ? elevationOverlay : "off",
@@ -4209,7 +4156,7 @@ export default function SecurityPlanner() {
     geo: !!planGeoRef,
     sun: sunNow
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [items, canvasSize, planGeoRef, gridSize, showGrid, snapToGrid, terrainHeights, terrainStats, backgroundImg, bgSettings, hasTerrain, elevationOverlay, contourSegments, contourInterval, elevationShadeUrl, frustumSettings, showDoriZones, targetResults, blindSpots, roofPhoto, groundDetail, groundPaint, sunNow]);
+  }), [items, canvasSize, planGeoRef, gridSize, showGrid, snapToGrid, terrainHeights, terrainOriginal, terrainStats, backgroundImg, bgSettings, hasTerrain, elevationOverlay, contourSegments, contourInterval, elevationShadeUrl, frustumSettings, showDoriZones, targetResults, blindSpots, roofPhoto, groundDetail, groundPaint, sunNow]);
 
   // A sample of what a click would place, for the preview under the cursor.
   const placePreview = useMemo(() => {
@@ -4261,7 +4208,8 @@ export default function SecurityPlanner() {
     mode,
     terrain: isTerrainMode,
     terrainTool,
-    brushRadius: terrainTool === "paint" ? paintBrushFt * (planGeoRef?.unitsPerFoot ?? 1) : Math.max(gridSize, clamp(terrainBrushSize, TERRAIN_BRUSH_MIN, TERRAIN_BRUSH_MAX) * gridSize),
+    brushRadius: terrainTool === "paint" ? paintBrushFt * (planGeoRef?.unitsPerFoot ?? 1) : isGroundBrush(terrainTool) ? groundBrushFt * (planGeoRef?.unitsPerFoot ?? 1) : Math.max(gridSize, clamp(terrainBrushSize, TERRAIN_BRUSH_MIN, TERRAIN_BRUSH_MAX) * gridSize),
+    brushStrength: groundStrength,
     aimingCameraId,
     vertexInsert: vertexInsertMode,
     mapMove: mapMoveMode && !!backgroundImg,
@@ -4827,18 +4775,15 @@ export default function SecurityPlanner() {
         else paintWoods(p, lower, dt);
         return;
       }
-      if (phase === "end") {
-        saveHistory(undefined, terrainHeightsRef.current);
-        return;
-      }
-      if (phase === "start" && tool === "flatten" && terrainFlattenSampleRef.current) {
-        const target = getGridHeight(p.x, p.y, terrainHeightsRef.current);
-        setTerrainFlattenTarget(target);
-        terrainFlattenTargetRef.current = target;
-      }
-      applyBrushStroke(p.x, p.y, tool, tool === "sculpt" && lower ? -1 : 1, dt);
-      terrainHoverRef.current = { pointX: p.x, pointZ: p.y };
-      updateElevationReadout(p.x, p.y);
+    },
+    // A stroke of the ground brush, done (GlideLine's): saved once, with each changed point's
+    // height as imported (for the Restore brush)
+    onTerrainStroke: (heights, original) => {
+      setTerrainHeights(heights);
+      terrainHeightsRef.current = heights;
+      setTerrainOriginal(original);
+      if (demAutoApply) setDemAutoApply(false);
+      saveHistory(undefined, heights);
     },
     onBackgroundDrag: (dx, dy, phase) => {
       if (phase === "move") setBgSettings(prev => ({ ...prev, x: prev.x + dx, y: prev.y + dy }));
@@ -4873,7 +4818,7 @@ export default function SecurityPlanner() {
     if (mode === "add-open-part") return `Click just outside a wall to attach a ${OPEN_PART_DEFAULTS[openPartKind].label.toLowerCase()} to it, just inside to set one into the house, or drag its shape · Esc to cancel`;
     if (isTerrainMode && terrainTool === "woods") return "Woods: click and hold (or drag) to plant trees · Shift to clear them · Strength sets how dense";
     if (isTerrainMode && terrainTool === "paint") return "Paint ground: drag over the map to paint it · Shift to take the paint off";
-    if (isTerrainMode) return "Terrain: click and hold to raise · Shift to lower · switch tool in the Terrain panel";
+    if (isTerrainMode) return `Ground: drag over it to ${terrainTool === "raise" ? "raise it (Shift lowers)" : terrainTool} · hold still to keep going · pick the brush in the Ground panel`;
     if (vertexInsertMode) return "Click on an edge to add a corner";
     switch (mode) {
       case "add-camera": return "Click to place a camera · click next to a wall to mount it there · Esc to cancel";
@@ -5210,7 +5155,12 @@ export default function SecurityPlanner() {
       {siteReady && !showElevationDialog && (
         <SiteReady {...siteReady} narrow={narrow}
           onLook={() => { setSiteReady(null); setViewMode("iso3d"); }}
-          onStart={() => setSiteReady(null)} />
+          onStart={() => {
+            setSiteReady(null);
+            // (the property back in view above what's left of the panel, once the card's gone)
+            const f = importFitRef.current;
+            if (f) requestFit(f.bounds, { margin: 1.4, minSpan: f.minSpan }); else requestFit(null);
+          }} />
       )}
       {showElevationDialog && (
         <SiteImportDialog
@@ -5583,135 +5533,45 @@ export default function SecurityPlanner() {
               {isTerrainMode ? (
                 <div className="flex flex-col gap-4" data-testid="terrain-panel">
                   <div className="flex items-center justify-between">
-                    <h2 className="font-bold text-lg text-slate-100">Terrain</h2>
+                    <h2 className="font-bold text-lg text-slate-100">Ground</h2>
                     <button onClick={() => setIsTerrainMode(false)} className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg" title="Done" aria-label="Done">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                   <div className="flex flex-col gap-0">
-                  <h3 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
-                    <MapIcon className="w-4 h-4 text-emerald-500" />
-                    Terrain Tools
-                  </h3>
+                  <p className="text-[12px] text-slate-400 mb-3 leading-relaxed">Shape the ground: drag over it to raise, lower, flatten, smooth or put it back as it came in. Banks and slopes hide what's behind them from a camera.</p>
 
                   <div className="bg-white/5 rounded-lg p-3 border border-white/5 space-y-3">
-                    <button
-                      onClick={openElevationDialog}
-                      className="w-full py-2.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 transition-colors"
-                    >
-                      {hasTerrain ? "Re-import Elevation" : "Get Real Elevation (1 click)"}
-                    </button>
-                    {siteLocation && (
-                      <div className="text-[10px] text-slate-400 truncate" title={siteLocation.label}>
-                        Site: {siteLocation.label}
-                      </div>
-                    )}
-
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-bold text-slate-400">Show Elevation</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {([
-                          { id: "off", label: "Off" },
-                          { id: "contours", label: "Contours" },
-                          { id: "shaded", label: "Shaded" }
-                        ] as { id: ElevationOverlayMode; label: string }[]).map(opt => (
+                      <label className="text-[10px] uppercase font-bold text-slate-400">Brush</label>
+                      {/* The ground brushes (GlideLine's): raise, lower, flatten, smooth, restore */}
+                      <div className="grid grid-cols-5 gap-1" role="group" aria-label="Ground brush">
+                        {GROUND_BRUSHES.map(b => (
                           <button
-                            key={opt.id}
-                            onClick={() => setElevationOverlay(opt.id)}
-                            className={`py-1.5 rounded text-[10px] font-semibold border transition-colors ${elevationOverlay === opt.id
-                              ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
-                              : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                            key={b.value}
+                            onClick={() => setTerrainTool(b.value)}
+                            aria-pressed={terrainTool === b.value}
+                            title={b.title}
+                            className={`py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === b.value
+                              ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-100"
+                              : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
                               }`}
                           >
-                            {opt.label}
+                            {b.label}
                           </button>
                         ))}
                       </div>
-                    </div>
-
-                    {hasTerrain && (
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>Relief: {formatElevation(terrainStats.relief)} · contours every {contourInterval} ft</span>
-                        <button onClick={clearTerrain} className="px-2 py-0.5 rounded border border-white/10 bg-white/5 text-slate-300 hover:bg-red-500/20 hover:text-red-200">
-                          Clear
-                        </button>
-                      </div>
-                    )}
-
-                    <p className="text-[10px] text-slate-400 text-center leading-relaxed pt-2 border-t border-white/5">
-                      Or sculpt by hand: click and hold to paint terrain (2D or 3D). Hold Shift to lower.
-                    </p>
-
-                    <details className="rounded-lg border border-white/10 bg-white/5 px-2 py-2">
-                      <summary className="cursor-pointer text-[10px] font-semibold text-slate-300">
-                        Use your own GeoTIFF instead (advanced)
-                      </summary>
-                      <div className="mt-2 space-y-2 text-[10px] text-slate-400">
-                        <div><span className="font-semibold text-slate-300">Satellite image:</span> open your map source in a browser, take a screenshot, then click <span className="text-slate-200">Base Map</span> to upload.</div>
-                        <div>
-                          <span className="font-semibold text-slate-300">Elevation (GeoTIFF DEM):</span> download from USGS 3DEP (The National Map Downloader), then click <span className="text-slate-200">Upload TIF</span>.
-                        </div>
-                        <div>
-                          <a
-                            href="https://apps.nationalmap.gov/downloader/"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-emerald-300 hover:text-emerald-200 underline"
-                          >
-                            apps.nationalmap.gov/downloader
-                          </a>
-                        </div>
-                        <div>Use <span className="text-slate-200">DEM Align</span> to line up the elevation with your screenshot.</div>
-                        <button
-                          onClick={() => setShowDemGuide(true)}
-                          className="w-full mt-1 px-2 py-1 rounded border border-white/10 bg-white/5 text-[10px] text-slate-200 hover:bg-white/10"
-                        >
-                          Open Step-by-Step Guide
-                        </button>
-                      </div>
-                    </details>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-bold text-slate-400">Tool</label>
-                      <div className="grid grid-cols-4 gap-2">
-                        <button
-                          onClick={() => setTerrainTool("sculpt")}
-                          className={`py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === "sculpt"
-                            ? "bg-amber-500/20 border-amber-400/40 text-amber-200"
-                            : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                            }`}
-                        >
-                          Sculpt
-                        </button>
-                        <button
-                          onClick={() => setTerrainTool("smooth")}
-                          className={`py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === "smooth"
-                            ? "bg-sky-500/20 border-sky-400/40 text-sky-200"
-                            : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                            }`}
-                        >
-                          Smooth
-                        </button>
-                        <button
-                          onClick={() => setTerrainTool("flatten")}
-                          className={`py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === "flatten"
-                            ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
-                            : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                            }`}
-                        >
-                          Flatten
-                        </button>
-                        <button
-                          onClick={() => setTerrainTool("woods")}
-                          className={`py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === "woods"
-                            ? "bg-green-500/20 border-green-400/40 text-green-200"
-                            : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                            }`}
-                          title="Brush in wooded areas: plants trees (Shift: clears them)"
-                        >
-                          Woods
-                        </button>
-                      </div>
+                      <button
+                        onClick={() => setTerrainTool("woods")}
+                        aria-pressed={terrainTool === "woods"}
+                        className={`w-full py-2 rounded text-[11px] font-semibold border transition-colors ${terrainTool === "woods"
+                          ? "bg-green-500/20 border-green-400/40 text-green-200"
+                          : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
+                          }`}
+                        title="Brush in wooded areas: plants trees (Shift: clears them)"
+                      >
+                        Woods
+                      </button>
                       <button
                         onClick={() => setTerrainTool("paint")}
                         aria-pressed={terrainTool === "paint"}
@@ -5785,7 +5645,30 @@ export default function SecurityPlanner() {
                       )}
                     </div>
 
-                    {terrainTool !== "paint" && (<>
+                    {isGroundBrush(terrainTool) && (
+                      <div className="space-y-2">
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[10px] uppercase font-bold text-slate-400">
+                            <span>Brush size</span>
+                            <span className="text-emerald-400">{groundBrushFt} ft</span>
+                          </div>
+                          <input type="range" aria-label="Ground brush size" min={5} max={100} step={1} value={groundBrushFt}
+                            className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                            onChange={e => setGroundBrushFt(parseInt(e.target.value))} onPointerDown={e => e.stopPropagation()} />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[10px] uppercase font-bold text-slate-400">
+                            <span>Strength</span>
+                            <span className="text-emerald-400">{groundStrength}</span>
+                          </div>
+                          <input type="range" aria-label="Ground brush strength" min={1} max={10} step={1} value={groundStrength}
+                            className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                            onChange={e => setGroundStrength(parseInt(e.target.value))} onPointerDown={e => e.stopPropagation()} />
+                        </div>
+                        <p className="text-[10px] text-slate-500">{GROUND_BRUSHES.find(b => b.value === terrainTool)?.title}. Drag over the ground (hold still to keep going).</p>
+                      </div>
+                    )}
+                    {terrainTool === "woods" && (<>
                     <div className="space-y-1">
                       <div className="flex justify-between text-[10px] uppercase font-bold text-slate-400">
                         <span>Brush Size</span>
@@ -5820,64 +5703,85 @@ export default function SecurityPlanner() {
                       />
                     </div>
 
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[10px] uppercase font-bold text-slate-400">
-                        <span>Falloff</span>
-                        <span className="text-emerald-400">{terrainBrushFalloff.toFixed(1)}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={TERRAIN_FALLOFF_MIN}
-                        max={TERRAIN_FALLOFF_MAX}
-                        step={0.1}
-                        value={terrainBrushFalloff}
-                        className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
-                        onChange={(e) => setTerrainBrushFalloff(parseFloat(e.target.value))}
-                        onPointerDown={(e) => e.stopPropagation()}
-                      />
-                    </div>
                     </>)}
 
-                    {terrainTool === "flatten" && (
-                      <div className="space-y-2 pt-2 border-t border-white/5">
-                        <div className="flex items-center justify-between text-[10px] uppercase font-bold text-slate-400">
-                          <span>Flatten Target</span>
-                          <span className="text-emerald-400">{Math.round(terrainFlattenTarget)}</span>
-                        </div>
-                        <input
-                          type="number"
-                          value={Math.round(terrainFlattenTarget)}
-                          onChange={(e) => setTerrainFlattenTarget(parseInt(e.target.value || "0", 10))}
-                          className="w-full px-2 py-1 rounded bg-white/5 border border-white/10 text-xs text-slate-200"
-                        />
-                        <div className="grid grid-cols-3 gap-2">
-                          <button
-                            onClick={() => setTerrainFlattenSample(v => !v)}
-                            className={`py-1.5 rounded text-[10px] font-semibold border transition-colors ${terrainFlattenSample
-                              ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
-                              : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
-                              }`}
-                          >
-                            {terrainFlattenSample ? "Sample On" : "Sample Off"}
-                          </button>
-                          <button
-                            onClick={() => {
-                              const hover = terrainHoverRef.current;
-                              if (hover) setTerrainFlattenTarget(getGridHeight(hover.pointX, hover.pointZ));
-                            }}
-                            className="py-1.5 rounded text-[10px] font-semibold border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                          >
-                            Pick
-                          </button>
-                          <button
-                            onClick={() => setTerrainFlattenTarget(0)}
-                            className="py-1.5 rounded text-[10px] font-semibold border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                          >
-                            Zero
-                          </button>
-                        </div>
+                    {/* The elevation itself (where it came from, how it shows, your own file): folded away, as
+                        GlideLine keeps its tool to the brushes */}
+                    <details className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2" data-testid="elevation-data">
+                      <summary className="cursor-pointer text-[11px] font-semibold text-slate-300">Elevation data: show it, bring it in again, your own file</summary>
+                      <div className="mt-3 space-y-3">
+                    <button
+                      onClick={openElevationDialog}
+                      className="w-full py-2.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 transition-colors"
+                    >
+                      {hasTerrain ? "Re-import Elevation" : "Get Real Elevation (1 click)"}
+                    </button>
+                    {siteLocation && (
+                      <div className="text-[10px] text-slate-400 truncate" title={siteLocation.label}>
+                        Site: {siteLocation.label}
                       </div>
                     )}
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] uppercase font-bold text-slate-400">Show Elevation</label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {([
+                          { id: "off", label: "Off" },
+                          { id: "contours", label: "Contours" },
+                          { id: "shaded", label: "Shaded" }
+                        ] as { id: ElevationOverlayMode; label: string }[]).map(opt => (
+                          <button
+                            key={opt.id}
+                            onClick={() => setElevationOverlay(opt.id)}
+                            className={`py-1.5 rounded text-[10px] font-semibold border transition-colors ${elevationOverlay === opt.id
+                              ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
+                              : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                              }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {hasTerrain && (
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>Relief: {formatElevation(terrainStats.relief)} · contours every {contourInterval} ft</span>
+                        <button onClick={clearTerrain} className="px-2 py-0.5 rounded border border-white/10 bg-white/5 text-slate-300 hover:bg-red-500/20 hover:text-red-200">
+                          Clear
+                        </button>
+                      </div>
+                    )}
+
+
+                    <details className="rounded-lg border border-white/10 bg-white/5 px-2 py-2">
+                      <summary className="cursor-pointer text-[10px] font-semibold text-slate-300">
+                        Use your own GeoTIFF instead (advanced)
+                      </summary>
+                      <div className="mt-2 space-y-2 text-[10px] text-slate-400">
+                        <div><span className="font-semibold text-slate-300">Satellite image:</span> open your map source in a browser, take a screenshot, then click <span className="text-slate-200">Base Map</span> to upload.</div>
+                        <div>
+                          <span className="font-semibold text-slate-300">Elevation (GeoTIFF DEM):</span> download from USGS 3DEP (The National Map Downloader), then click <span className="text-slate-200">Upload TIF</span>.
+                        </div>
+                        <div>
+                          <a
+                            href="https://apps.nationalmap.gov/downloader/"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-emerald-300 hover:text-emerald-200 underline"
+                          >
+                            apps.nationalmap.gov/downloader
+                          </a>
+                        </div>
+                        <div>Use <span className="text-slate-200">DEM Align</span> to line up the elevation with your screenshot.</div>
+                        <button
+                          onClick={() => setShowDemGuide(true)}
+                          className="w-full mt-1 px-2 py-1 rounded border border-white/10 bg-white/5 text-[10px] text-slate-200 hover:bg-white/10"
+                        >
+                          Open Step-by-Step Guide
+                        </button>
+                      </div>
+                    </details>
 
                     <div className="space-y-2 pt-3 border-t border-white/5">
                       <div className="flex items-center justify-between text-[10px] uppercase font-bold text-slate-400">
@@ -6081,6 +5985,8 @@ export default function SecurityPlanner() {
                         </button>
                       </div>
                     </div>
+                      </div>
+                    </details>
                   </div>
                 </div>
                 </div>
@@ -6120,7 +6026,7 @@ export default function SecurityPlanner() {
                 only: selectedItem.type === "building" && selectedOpening?.id === selectedItem.id && !!(selectedItem as BuildingItem).openings?.[selectedOpening.index]
               } : null}
               snapshot={{ download: handleExportCurrent3d, addToReport: add3dToExportList }}
-              onReady={v => { viewRef.current = v; }}
+              onReady={v => { viewRef.current = v; v?.setFitInset(narrow ? sheetPx + 64 : 0); }}
               povId={povCamera ? povCamera.id : null}
               povUi={povCamera && (
                 <CameraLook

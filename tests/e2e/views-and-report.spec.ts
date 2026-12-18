@@ -33,6 +33,27 @@ test.describe("3D, camera views and report", () => {
     await page.waitForTimeout(800);
   });
 
+  test("the map's 3D view: looked down on, a dark surround; tilted toward the horizon, sky and land out to it (GlideLine's), lit as GlideLine lights it", async ({ page }) => {
+    await importSite(page);
+    await page.getByRole("tab", { name: "3D" }).click();
+    await expect.poll(() => page.evaluate(() => !!(window as any).__scpThree()?.scene)).toBe(true);
+    // (a neutral tone curve: the filmic one darkened and greyed the lawn)
+    expect(await page.evaluate(() => (window as any).__scpThree().renderer.toneMapping)).toBe(7);
+    // Looking straight down: no sky, the land round the site a dark surround
+    await page.keyboard.press("2");
+    await expect.poll(() => page.evaluate(() => (window as any).__scpView.lastMapLand)).toBe(0);
+    // Down near the ground looking across the site: sky and land to the horizon
+    await page.evaluate(() => {
+      const v = (window as any).__scpView, d = (window as any).__scpProject();
+      const W = d.canvasSize.width, H = d.canvasSize.height;
+      void v.controls.setLookAt(W * 0.5, v.h(W * 0.5, H * 0.95) + 6, H * 0.95, W * 0.5, v.h(W * 0.5, H * 0.2) + 4, H * 0.2, false);
+      v.invalidate?.();
+    });
+    await expect.poll(() => page.evaluate(() => (window as any).__scpView.lastMapLand), { timeout: 15_000 }).toBeGreaterThan(0.95);
+    // (only for that picture: the scene itself keeps no fog or sky)
+    expect(await page.evaluate(() => (window as any).__scpThree().scene.fog)).toBeNull();
+  });
+
   test("3D overview of a large site: no fog, sun shadows cover the whole site", async ({ page }) => {
     await importSite(page);
     await page.getByRole("tab", { name: "3D" }).click(); // the toast's own button is covered by the import tests
@@ -276,6 +297,10 @@ test.describe("3D, camera views and report", () => {
     await page.getByRole("tab", { name: "Camera wall: every camera's view" }).click();
     await expect(page.locator(".react-grid-item")).toHaveCount(2);
     await expect(page.locator(".react-grid-item img").first()).toHaveAttribute("src", /^data:image\/png/);
+    // Each tile's button says it once (it read "+ + Add to Report", its icon and a typed plus)
+    const add = page.getByTitle("Add this camera view to the report");
+    await expect(add).toHaveCount(2);
+    await expect(add.first()).toHaveText("Add to Report");
   });
 
   test("PDF report includes the camera schedule and views", async ({ page, context }) => {
